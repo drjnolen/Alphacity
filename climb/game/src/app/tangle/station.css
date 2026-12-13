@@ -1,0 +1,68 @@
+/* Leave the upper-right units and their health labels unobstructed. */
+.game-app .iso-board-area:has(.tangle-stage) .combat-banner {
+  width:fit-content;max-width:52%;padding:5px 27px 6px 12px;min-height:0;
+  background:linear-gradient(100deg,#040d1af5,#07172dea 85%,transparent);
+}
+.game-app .iso-board-area:has(.tangle-stage) .combat-banner>strong {font-size:18px}
+@media(max-width:600px) {
+  .game-app .iso-board-area:has(.tangle-stage) .combat-banner {
+    top:2px;max-width:calc(100% - 152px);padding:3px 10px;min-height:28px;background:#091726;
+  }
+  .game-app .iso-board-area:has(.tangle-stage) .combat-banner>strong {font-size:12px}
+  .game-app .iso-board-area:has(.tangle-stage) .combat-banner>span {display:none}
+}
+.tangle-stage { isolation:isolate; overflow:clip; }
+.tangle-lights { position:absolute; inset:0; width:100%; height:100%; mix-blend-mode:screen; pointer-events:none; }
+.tangle-lit .iso-effects :is(.iso-slash,.iso-energy-beam,.iso-energy-core,.iso-signature-ring,.iso-trail,.iso-enemy-beam,.iso-impact,.boss-shockwave) {display:none}
+.tangle-stage .iso-coordinate {fill:#d6e3eadd;stroke:#09141f;stroke-width:4}
+.tangle-stage .iso-threat-overlay {stroke:#ff977b;stroke-width:2.6}
+.tangle-stage .iso-move-overlay {fill:#65dbff2b;stroke:#87e9ffb0}
+.tangle-stage .iso-tread {fill:#46626e;stroke:#91d7df!important}
+.tangle-stage .iso-floor-texture {opacity:.8}
+.tangle-stage .iso-unit-label>rect:first-child {fill:#060e1a;stroke:#9cc6d69c}
+.tangle-stage .iso-unit-label>text {font-size:16px;font-weight:800}
+.tangle-stage .iso-player-cell .iso-unit-label>rect {stroke:var(--faction);stroke-width:2}
+.tangle-stage .iso-body {filter:none}
+.tangle-live .iso-walking,.tangle-live .iso-breathing,.tangle-live .iso-struck-unit {animation:none}
+.tangle-actor {transform-origin:0 0}
+.tangle-live .iso-disabled-unit {animation:station-offline .53s ease-in both}
+.hound-entry {animation:hound-arrival .79s ease-out}
+.hound-sight {transform-origin:-49px -55px;animation:hound-track 3.8s ease-in-out infinite alternate; pointer-events:none}
+@keyframes hound-arrival {
+ 0% {transform:translate(60px,-92px);opacity:0}
+ 39% {transform:translate(0,6px);opacity:1}
+ 60% {transform:translate(1px,-6px)}
+ 100% {transform:none}
+}
+@keyframes hound-track {to{transform:rotate(-32deg)}}
+@keyframes station-offline {
+ 0% {filter:brightness(1)}
+ 16% {filter:brightness(3)}
+ 35% {transform:translateY(-8px) rotate(9deg);opacity:1}
+ 100% {transform:translateY(4px) rotate(31deg);opacity:0}
+}
+.tangle-stage .iso-can-target .iso-body {filter:drop-shadow(0 0 4px #ffdda1)}
+.iso-zoom button.tangle-switch {font-size:11px; font-weight:800; letter-spacing:.04em; color:#899cab; border-right:1px solid #486577; text-decoration:line-through}
+.iso-zoom .tangle-switch[aria-pressed=true] {color:#8ae6ff;background:#143543;text-decoration:none}
+.tangle-rat,.tangle-train {opacity:0}
+@media(prefers-reduced-motion:no-preference){
+ .tangle-live .tangle-train {animation:station-service 19s linear infinite}
+ .tangle-live .tangle-signal {animation:station-flicker 7s steps(1) infinite}
+ .tangle-live .tangle-rat {animation:station-scurry 10s linear infinite}
+ .tangle-live .iso-cell:nth-child(odd) .tangle-rat {animation-delay:-4s}
+}
+@keyframes station-service {
+ 0% {transform:translateX(-800px);opacity:0}
+ 3% {opacity:.82}
+ 21% {opacity:.84}
+ 28%,100% {transform:translateX(1100px);opacity:0}
+}
+@keyframes station-flicker {0%,74%,79%,83% {opacity:1} 73%,77%,82% {opacity:.14}}
+@keyframes station-scurry {
+ 0%,8%,100% {opacity:0;transform:translate(-23px,1px)}
+ 10%,19% {opacity:1;transform:translate(-9px,6px)}
+ 22% {transform:translate(9px,10px)}
+ 25% {transform:translate(23px,6px)}
+ 28% {opacity:1;transform:translate(41px,2px)}
+ 31%,99% {opacity:0;transform:translate(51px,-3px)}
+}
