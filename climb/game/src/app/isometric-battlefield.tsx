@@ -157,7 +157,7 @@ export default function IsometricBattlefield({ run, actionMode, clockSlot='weapo
     <CombatBanner cue={cue}/>
     <div className="iso-toolbar"><span><Layers3 size={15}/>{arena?.name??terrainName(c.terrain)}</span><div className="iso-zoom" aria-label="Battlefield zoom"><button aria-label="Zoom out battlefield" onClick={()=>setZoom(v=>Math.max(1,v-.25))} disabled={zoom<=1}><Minus size={14}/></button><span>{Math.round(zoom*100)}%</span><button aria-label="Zoom in battlefield" onClick={()=>setZoom(v=>Math.min(3,v+.25))} disabled={zoom>=3}><Plus size={14}/></button><button aria-label="Reset battlefield zoom" onClick={()=>setZoom(1)} disabled={zoom===1}><RotateCcw size={13}/></button></div></div>
     <div className="iso-viewport" tabIndex={0} aria-label="Battlefield view. Zoom in for larger figures; scroll to pan.">
-      <svg className={`iso-board ${busy?'iso-resolving':''} ${reduced?'iso-reduced':''}`} viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`} style={{width:`${zoom*100}%`,maxWidth:'none'}} role="group" aria-label="Isometric tactical battlefield, nine columns and six rows. Stairs connect floor heights. Select a tile to act.">
+      <svg className={`iso-board ${busy?'iso-resolving':''} ${reduced?'iso-reduced':''}`} viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`} style={{width:`${zoom*100}%`,maxWidth:'none','--board-zoom':zoom} as CSSProperties} role="group" aria-label="Isometric tactical battlefield, nine columns and six rows. Stairs connect floor heights. Select a tile to act.">
         <defs>
           <Bodies id={id}/>
           <linearGradient id={`${id}-wall-left`} x2="0" y2="1"><stop stopColor="#30414c"/><stop offset="1" stopColor="#0d171f"/></linearGradient>
