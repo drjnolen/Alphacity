@@ -46,6 +46,7 @@ export function combatFeedback(before: Run, after: Run, action: GameAction): Com
   for (const enemy of c.enemies) {
     const survivor = after.combat?.enemies.find(e => e.id === enemy.id);
     if(enemy.charge&&survivor?.interrupted)cue.impacts.push({position:enemy,text:'INTERRUPTED',tone:'gold',delay:impactTime});
+    if(survivor?.jammed&&!enemy.jammed)cue.impacts.push({position:enemy,text:'JAMMED',tone:'gold',delay:impactTime+220});
     const loss = enemy.hp - (survivor?.hp ?? 0);
     if(loss<0)cue.impacts.push({position:enemy,text:`+${-loss} RESTORED`,tone:'heal',delay:900,enemyId:enemy.id});
     const critical=after.lastHits?.some(h=>h.target==='enemy'&&h.enemyId===enemy.id&&h.critical);

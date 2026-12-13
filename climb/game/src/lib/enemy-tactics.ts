@@ -12,7 +12,7 @@ export function configureTactics(c:Combat){
   e.charger=(ch>=2&&e.role==='sniper'&&!e.commander)||(ch>=4&&e.type==='boss');
  }
  if(ch>=3&&c.encounter!=='bridge'){
-  const last=c.enemies.at(-1)!,spot=boardCells(c).filter(p=>!same(p,c.hero)&&!c.obstacles.some(o=>same(o,p))&&!c.enemies.some(o=>same(o,p))).sort((a,b)=>distance(a,last)-distance(b,last))[0];
+  const last=c.enemies.at(-1)!,spot=boardCells(c).filter(p=>!same(p,c.hero)&&!c.arena?.props.some(o=>same(o,p))&&!c.obstacles.some(o=>same(o,p))&&!c.enemies.some(o=>same(o,p))).sort((a,b)=>distance(a,last)-distance(b,last))[0];
   if(!spot)return;const e:Enemy={...last,...spot,id:Math.max(...c.enemies.map(e=>e.id))+1,hp:10+ch*2,maxHp:10+ch*2,armor:0,commander:false,enrage:0};c.enemies.push(e);e.support=true;e.assault=false;e.charger=false;e.role='drone';e.type='watcher';e.faction='The Singularity';e.portrait=8;e.name='Aegis relay';
   if(ch>=5){e.name=OBJECTIVES[ch-5];e.objective={name:e.name,turns:4,triggered:false};}
  }

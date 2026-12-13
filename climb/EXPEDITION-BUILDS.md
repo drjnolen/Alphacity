@@ -15,6 +15,17 @@ Start with one insight and earn one from each of the first eight district bosses
 | Coinbroker | Acquisitions | Mark with basic attacks, then spend credits on stronger signatures. Gear rebates are capped. Marked-target signatures can also grant guard and recover faster. |
 | Coinbroker | Underwriter | Cash reserves strengthen Brace; low reserves strengthen attacks. Damage insurance is capped, and the once-per-encounter bailout costs credits if available. |
 
+### Hybrid skills
+
+Learn both branch entries, then spend two insight on one hybrid. The earliest opportunity comes after district III if you saved enough points. A hybrid build can spend its final five points on either branch, but cannot afford a seven-point capstone path plus the other entry and the hybrid.
+
+| Operative | First choice | Second choice |
+| --- | --- | --- |
+| Nyx | Afterimage consumes corruption to jam after moving, competing with Catalyst for the same stacks. | Red trail spreads corruption from a moving basic attack to nearby enemies. |
+| Atlas | Flywheel refunds one action after a Brace and a hit on an already slowed target. | Rebound jams slowed attackers when you block at least six damage. |
+| Echo | Quarantine turns Air gap into a way to interrupt charges on suppressed enemies. | Backdoor discounts Fork Bomb against suppressed enemies while isolated, trading primary damage for action economy. |
+| Vex | Escrow spends ten credits and consumes a mark when you Brace to jam an enemy. | Write-off rewards finishing a marked target with ten credits and five guard. |
+
 Primary-hit bonuses affect the selected target. Splash and corruption do not recursively trigger action refunds, weapon payouts, kill healing, or contagion. Kill refunds, movement guard, brace conversions, and cooldown links have per-round limits. Rebates pay at most 18 credits per encounter and damage insurance at most 24. Counterweight stores at most eight damage and does not stack. These limits avoid infinite AP, cooldown, or credit loops.
 
 ## Equipment choices

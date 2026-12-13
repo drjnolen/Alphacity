@@ -1,3 +1,4 @@
+import {HYBRIDS,HYBRID_COST} from '@/lib/specializations';
 import {useRef} from 'react';
 import {Check, LockKeyhole, Sparkles, Zap, GitBranch} from 'lucide-react';
 import {Dialog, DialogContent, DialogTitle, DialogDescription} from '@/components/ui/dialog';
@@ -14,13 +15,22 @@ const NOTES={
 };
 export function BuildDialog({run,open,onOpenChange,act}:{run:Run;open:boolean;onOpenChange:(open:boolean)=>void;act:(a:GameAction)=>void}){
  const heading=useRef<HTMLHeadingElement>(null);
+ const hybrids=HYBRIDS.filter(t=>t.hero===run.heroId),linked=hybrids.find(t=>hasTalent(run,t.id));
  const talents=TALENTS.filter(t=>t.hero===run.heroId),branches=[...new Set(talents.map(t=>t.branch))],points=talentPoints(run),editable=!!run.climbActive&&['map','reward','result'].includes(run.mode),armed=armedClocks(run);
  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent initialFocus={heading} className={`hollow-dialog build-dialog build-${run.heroId}`}>
   <span className="small-label build-eyebrow"><GitBranch size={16}/> EXPEDITION DOCTRINE</span>
-  <DialogTitle ref={heading} tabIndex={-1}>{heroFor(run).title} / build your rebellion.</DialogTitle>
-  <DialogDescription>Begin with 1 insight. Each of the first eight district bosses grants 1 more. Learn between encounters; choices last this climb. Primary hits affect the selected target; splash and corruption do not trigger them. A complete branch costs 7 of your 9 possible insight.</DialogDescription>
+  <DialogTitle ref={heading} tabIndex={-1}>{heroFor(run).title} doctrine</DialogTitle>
+  <DialogDescription>Start with 1 insight and earn 1 per boss, up to 9. A full branch costs 7. Learn both entry talents to unlock one hybrid. Taking it leaves too little insight for a final branch skill. Choices last this climb.</DialogDescription>
   <div className="build-summary"><strong>{points}<small>INSIGHT AVAILABLE</small></strong><p>{NOTES[run.heroId]}</p></div>
   {!editable&&<p className="build-notice">{run.mode==='combat'?'Doctrine and active loadout are locked during combat.':'Launch your operation to spend insight. Preview both paths below.'}</p>}
+  <section className="hybrid-panel"><h3><GitBranch size={16}/> Hybrid skills <small>{linked?'Locked in for this climb':'Choose one · '+HYBRID_COST+' insight'}</small></h3>
+   <div>{hybrids.map(t=>{
+    const ready=canLearn(run,t.id),owned=linked===t,needs=t.needs.filter(id=>!hasTalent(run,id)).map(id=>talents.find(t=>t.id===id)!.name);
+    return <button key={t.id} className={owned?'owned':''} disabled={!ready} onClick={()=>act({type:'learnTalent',id:t.id})}>
+     <strong>{t.name}</strong><span>{t.text}</span>
+     <small>{owned?'✓ Learned':linked?'Locked by '+linked.name:needs.length?'Requires '+needs.join(' + '):!editable?'Preview':ready?'Learn · 2 insight':'Need '+(HYBRID_COST-points)+' more insight'}</small>
+    </button>;
+   })}</div></section>
   <div className="doctrine-tree">{branches.map((branch,i)=><section className="doctrine-branch" key={branch}><h3><span>0{i+1}</span>{branch}</h3>{talents.filter(t=>t.branch===branch).map((t,index)=>{
    const owned=hasTalent(run,t.id),ready=canLearn(run,t.id),parent=talents.find(p=>p.id===t.requires);
    return <article key={t.id} className={`talent-node ${owned?'learned':ready?'available':'locked'}`}><div className="talent-heading"><span className="talent-rank">{owned?<Check size={15}/>:index+1}</span><h4>{t.name}</h4><small>{t.cost} insight</small></div><p>{t.text}</p><div className="talent-footer"><small>{parent?`Requires ${parent.name}`:'Branch entry · mix paths freely'}</small><button disabled={!ready} onClick={()=>act({type:'learnTalent',id:t.id})}>{owned?<><Check size={12}/> Learned</>:ready?'Learn':!editable?'Preview':parent&&!hasTalent(run,parent.id)?<><LockKeyhole size={12}/> Locked</>:`Need ${Math.max(0,t.cost-points)} insight`}</button></div></article>;

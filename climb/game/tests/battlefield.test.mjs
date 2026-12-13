@@ -1,7 +1,7 @@
 import { arenaFor, combatArena } from '../src/lib/district-arenas.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BOARD_COLUMNS, BOARD_ROWS, CELLS, boardCells, hasTile, ISO, connected, elevation, route, terrainCell, terrainForChapter, projectCell, surfaceCorners } from '../src/lib/battlefield.ts';
+import { BOARD_COLUMNS, BOARD_ROWS, CELLS, neighbors, boardCells, hasTile, ISO, connected, elevation, route, terrainCell, terrainForChapter, projectCell, surfaceCorners } from '../src/lib/battlefield.ts';
 import { createRun, transition, same, planEnemies, canAttack } from '../src/lib/game.ts';
 import { combatFeedback, movementPath } from '../src/lib/combat-feedback.ts';
 import { migrateSave, emptyBook } from '../src/lib/progression.ts';
@@ -122,8 +122,9 @@ test('lava and runoff apply advertised damage and actual damage feedback',()=>{
 });
 
 test('kiosk cover and relay signal give their promised positional advantages',()=>{
- const r=enter(2),c=r.combat;c.hero={x:3,y:4};c.block=0;c.hazards=[];c.enemies.forEach(e=>{e.intent=[];e.advancing=false;});c.enemies[0].intent=[c.hero];c.enemies[0].intentDamage=5;const next=transition(r,{type:'end'});assert.equal(r.hp-next.hp,2);assert.ok(combatFeedback(r,next,{type:'end'}).impacts.some(h=>h.text==='3 BLOCKED'));
- const relay=enter(4);relay.combat.hero={x:2,y:0};relay.combat.cooldown=3;relay.combat.enemies.forEach(e=>{e.intent=[];e.advancing=false;});relay.combat.hazards=[];assert.equal(transition(relay,{type:'end'}).combat.cooldown,1);
+ const beside=c=>neighbors(c.arena.props[0]).find(p=>hasTile(c,p)&&![...c.obstacles,...c.enemies].some(q=>same(q,p)));
+ const r=enter(2),c=r.combat;c.hero=beside(c);c.block=0;c.hazards=[];c.enemies.forEach(e=>{e.intent=[];e.advancing=false;});c.enemies[0].intent=[c.hero];c.enemies[0].intentDamage=5;const next=transition(r,{type:'end'});assert.equal(r.hp-next.hp,2);assert.ok(combatFeedback(r,next,{type:'end'}).impacts.some(h=>h.text==='3 BLOCKED'));
+ const relay=enter(4);relay.combat.hero=beside(relay.combat);relay.combat.cooldown=3;relay.combat.enemies.forEach(e=>{e.intent=[];e.advancing=false;});relay.combat.hazards=[];assert.equal(transition(relay,{type:'end'}).combat.cooldown,1);
 });
 
 test('starting patrols demand more than the old two-enemy opening and punish idle turns',()=>{

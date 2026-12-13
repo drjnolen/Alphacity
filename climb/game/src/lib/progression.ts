@@ -1,3 +1,4 @@
+import {HYBRIDS,HYBRID_COST,hybridReady} from './specializations.ts';
 import {TALENTS, hasClock} from './expedition.ts';
 import { starterInventory, SAFEHOUSE_MINT_COST, rollEquipment, validEquipment, equippedItem, potency, type Equipment } from './equipment.ts';
 import { HEROES, ITEMS, createRun, ranksZero, type Run, type HeroId, type ItemId, type Slot, type Gear } from './game.ts';
@@ -39,7 +40,7 @@ export function restartCampaign(book:RecordBook,previous:Run,reason:NonNullable<
 export function continueClimb(book:RecordBook,previous:Run):Run{
  if(previous.mode!=='result'||!previous.victory||!previous.relic||!previous.climbActive||previous.chapter>=9)return previous;
  const next=preparedRun(book,previous.heroId,previous.gear,(previous.chapter+1) as ChapterId);
- next.insight=previous.insight??1;next.talents=[...(previous.talents??[])];next.overclocks=structuredClone(previous.overclocks??{});next.armedClocks=[...(previous.armedClocks??[])];next.climbActive=true;next.climbId=previous.climbId??previous.id;next.boosts={...previous.boosts};next.loadout=structuredClone(previous.loadout);next.gear={...previous.gear};next.ranks={...previous.ranks};next.bonusPower=previous.bonusPower;
+ next.mapSeed=previous.mapSeed;next.insight=previous.insight??1;next.talents=[...(previous.talents??[])];next.overclocks=structuredClone(previous.overclocks??{});next.armedClocks=[...(previous.armedClocks??[])];next.climbActive=true;next.climbId=previous.climbId??previous.id;next.boosts={...previous.boosts};next.loadout=structuredClone(previous.loadout);next.gear={...previous.gear};next.ranks={...previous.ranks};next.bonusPower=previous.bonusPower;
  next.maxHp=previous.maxHp+Math.max(0,next.level-previous.level)*5;next.hp=Math.min(previous.hp,next.maxHp);next.supplies=previous.supplies;next.phoenixUsed=previous.phoenixUsed;next.mode='map';
  next.log=[...previous.log.slice(-20),`The climb continues into ${CHAPTERS[next.chapter-1].name}. Health, supplies and temporary gear upgrades carry forward.`];return next;
 }
@@ -94,6 +95,7 @@ function restoreSave(value:unknown):{run:Run;book:RecordBook}{
  const ranks=ranksZero();for(const i of ITEMS)ranks[i.id]=count(raw.ranks?.[i.id],5);
  const seed=createRun(hero,raw.gear,chapter,Math.max(1,count(raw.level,12)),ranks);
  const r={...seed,...raw,id:typeof raw.id==='string'?raw.id:seed.id,chapter,heroId:hero,gear:{...raw.gear},level:seed.level,ranks,maxHp:Math.max(1,count(raw.maxHp,500)),hp:count(raw.hp,500),supplies:count(raw.supplies,99),salvage:count(raw.salvage),depth:count(raw.depth,5),completedDepth:count(raw.completedDepth??(['map','reward','result'].includes(raw.mode!)?raw.depth:Math.max(0,(raw.depth??0)-1)),5),bonusPower:count(raw.bonusPower,100),visited:Array.isArray(raw.visited)?raw.visited.filter(id=>nodesForChapter(chapter).some(n=>n.id===id)):['threshold'],log:Array.isArray(raw.log)?raw.log.filter(l=>typeof l==='string').slice(-25):seed.log} as Run;
+ if(typeof r.mapSeed!=='number'||!Number.isInteger(r.mapSeed)||r.mapSeed<0||r.mapSeed>0xffffffff)delete r.mapSeed;
  r.hp=Math.min(r.hp,r.maxHp);
  r.climbActive=raw.climbActive??!['camp','result'].includes(r.mode);r.climbId=typeof raw.climbId==='string'?raw.climbId:r.id;
  r.boosts={};for(const slot of ['weapon','tool','charm','cranial','chassis'] as Slot[])r.boosts[slot]=count(raw.boosts?.[slot],8);
@@ -101,6 +103,10 @@ function restoreSave(value:unknown):{run:Run;book:RecordBook}{
  r.insight=r.climbActive?count(raw.insight??(r.chapter+(r.relic&&r.chapter<9?1:0)),9):r.mode==='camp'?1:0;
  r.talents=[];let budget=r.insight;
  for(const t of TALENTS.filter(t=>t.hero===hero)){if(Array.isArray(raw.talents)&&raw.talents.includes(t.id)&&budget>=t.cost&&(!t.requires||r.talents.includes(t.requires))){r.talents.push(t.id);budget-=t.cost;}}
+ if(Array.isArray(raw.talents)&&budget>=HYBRID_COST){
+  const choice=HYBRIDS.find(t=>t.hero===hero&&raw.talents!.includes(t.id)&&hybridReady(r.talents!,t));
+  if(choice)r.talents.push(choice.id);
+ }
  r.overclocks={};for(const slot of ['weapon','tool','charm','cranial','chassis'] as Slot[]){if(r.gear[slot]&&Array.isArray(raw.overclocks?.[slot]))r.overclocks[slot]=[...new Set(raw.overclocks[slot]!.filter(k=>k==='active'||k==='passive'))];}
  r.armedClocks=Array.isArray(raw.armedClocks)?[...new Set(raw.armedClocks.filter(s=>['weapon','tool','charm','cranial','chassis'].includes(s)&&hasClock(r,s,'active')))].slice(0,3):[];
  if(!r.climbActive){r.boosts={};r.talents=[];r.overclocks={};r.armedClocks=[];}
@@ -111,11 +117,13 @@ function restoreSave(value:unknown):{run:Run;book:RecordBook}{
  const collected=collectMint(b,r);b.inventory=collected.inventory;
  if(r.mode==='combat'){
   const c=r.combat;if(!c||!Array.isArray(c.enemies)||!Array.isArray(c.obstacles)||!c.hero||![c.hero.x,c.hero.y,c.ap,c.round,c.block,c.cooldown].every(Number.isFinite)||!c.enemies.every(e=>[e.x,e.y,e.hp,e.maxHp,e.damage,e.poison].every(Number.isFinite)&&Array.isArray(e.intent)))return {run:preparedRun(b,hero,r.gear,chapter),book:b};
-  if(c.memory)c.memory=Object.fromEntries(Object.entries(c.memory??{}).filter(([k])=>['moved','moveGuard','airGuard','momentum','braced','convert','escape','reset','killReset','charge','focus','feedback','maker','secondWind','parallelGear','parallelSkill','rebated','rebates','bailout','hedgePaid'].includes(k)).map(([k,v])=>[k,count(v,24)]));
+  if(c.contract&&(!['drop','rush','clean'].includes(c.contract.kind)||!['failed','open','secured'].includes(c.contract.status)))delete c.contract;
+  if(c.memory)c.memory=Object.fromEntries(Object.entries(c.memory??{}).filter(([k])=>['hybrid','moved','moveGuard','airGuard','momentum','braced','convert','escape','reset','killReset','charge','focus','feedback','maker','secondWind','parallelGear','parallelSkill','rebated','rebates','bailout','hedgePaid'].includes(k)).map(([k,v])=>[k,count(v,24)]));
   if(c.gearCooldowns)c.gearCooldowns=Object.fromEntries(['weapon','tool','charm','cranial','chassis'].map(s=>[s,count(c.gearCooldowns?.[s as Slot],4)]));
   for(const e of c.enemies){if(e.exposed!==undefined)e.exposed=count(e.exposed,9);if(e.marked!==undefined)e.marked=!!e.marked;}
   if(c.tactics){
    c.tactics=true;const position=(p:unknown)=>!!p&&typeof p==='object'&&Number.isInteger((p as {x:number}).x)&&Number.isInteger((p as {y:number}).y)&&(p as {x:number}).x>=0&&(p as {x:number}).x<9&&(p as {y:number}).y>=0&&(p as {y:number}).y<6;
+   if(c.contract?.kind==='drop'&&!position(c.contract.beacon))delete c.contract;
    for(const e of c.enemies){
     for(const key of ['assault','support','commander','charger','interrupted'] as const)if(e[key]!==undefined)e[key]=!!e[key];if(e.enrage!==undefined)e.enrage=count(e.enrage,2);
     if(e.advancePath)e.advancePath=e.advancePath.filter(position).slice(0,3);
