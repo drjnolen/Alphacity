@@ -1,5 +1,6 @@
+import { carve, joined, roomDice, shuffled } from './district-plan.ts';
 import { arenaFor, type DistrictArena } from './district-arenas.ts';
-import { terrainForChapter, terrainCell, connected, neighbors, type TerrainId } from './battlefield.ts';
+import { terrainForChapter, terrainCell, boardCells, type TerrainId } from './battlefield.ts';
 import type { Position } from './game.ts';
 
 export const ENCOUNTERS=['bridge','garden','gate','detour','guardian'] as const;
@@ -28,15 +29,27 @@ const ROOMS=[
  ['Onyx ascent','Dynasty causeway','Praetorian barricade','Executive gallery wings','Sovereign throne nexus'],
 ];
 const key=(p:Position)=>`${p.x},${p.y}`;
-export function encounterArena(chapter:number,nodeId:string):{arena:DistrictArena;terrain:TerrainId}{
- const index=Math.max(0,ENCOUNTERS.indexOf(nodeId as typeof ENCOUNTERS[number])),base=arenaFor(chapter)!,rows=MASKS[SHAPES[chapter-1][index]],floor=rows.flatMap((row,y)=>[...row].flatMap((c,x)=>c==='.'?[{x,y}]:[]));
+export function encounterArena(chapter:number,nodeId:string,seed?:number):{arena:DistrictArena;terrain:TerrainId}{
+ const index=Math.max(0,ENCOUNTERS.indexOf(nodeId as typeof ENCOUNTERS[number])),base=arenaFor(chapter)!,rows=MASKS[SHAPES[chapter-1][index]];
  const arena:DistrictArena={...base,rows:[...rows],props:[],name:ROOMS[chapter-1][index]};
  const options=[terrainForChapter(chapter),...(['concourse','terraces','gantry','flat'] as TerrainId[])];
  const unique=[...new Set([...(index===1?['flat' as TerrainId]:index===3?['gantry' as TerrainId,'concourse' as TerrainId]:[]),...options])];
  // Select a real elevation scheme only when every floor tile connects through stairs.
- const terrain=unique.find(terrain=>{const context={terrain,arena},seen=new Set([key(floor[0])]),queue=[floor[0]];for(let i=0;i<queue.length;i++)for(const p of neighbors(queue[i])){if(!seen.has(key(p))&&connected(context,queue[i],p)){seen.add(key(p));queue.push(p);}}return seen.size===floor.length;})!;
+ const dice=roomDice(seed??0,chapter,nodeId,'terrain');
+ const intro=chapter===1&&index===0;
+ const optionsByRoute=seed===undefined||intro?unique:shuffled<TerrainId>(unique.filter(t=>t!=='flat'),dice).concat('flat');
+ const terrain=optionsByRoute.find(t=>joined(arena,t))??'flat';
+ if(seed!==undefined)carve(arena,terrain,dice,intro);
+ const floor=boardCells({arena});
  const candidates=floor.filter(p=>!terrainCell(terrain,p).stair&&!(p.x===0&&p.y===2));
- base.props.forEach((p,i)=>{const target={x:(p.x+index*2+i)%9,y:(p.y+index)%6},chosen=candidates.filter(q=>!arena.props.some(v=>key(v)===key(q))).sort((a,b)=>(Math.abs(a.x-target.x)+Math.abs(a.y-target.y))-(Math.abs(b.x-target.x)+Math.abs(b.y-target.y)))[0];if(chosen)arena.props.push(chosen);});
+ base.props.forEach((p,i)=>{
+  const target=seed===undefined||intro
+   ?{x:(p.x+index*2+i)%9,y:(p.y+index)%6}
+   :{x:base.transit?(i?6:1):2+Math.floor(dice()*5),y:Math.floor(dice()*6)};
+  const distance=(q:Position)=>Math.abs(q.x-target.x)+Math.abs(q.y-target.y);
+  const chosen=candidates.filter(q=>!arena.props.some(v=>key(v)===key(q))).sort((a,b)=>distance(a)-distance(b))[0];
+  if(chosen)arena.props.push(chosen);
+ });
  if(base.transit)arena.description=`Linked ${base.transit==='lift'?'elevators':'rat-run tunnels'} at ${arena.props.map(p=>`${'ABCDEFGHI'[p.x]}${p.y+1}`).join(' and ')} connect this ${index===4?'commander chamber':'route'}. Crossing costs one movement step.`;
  else arena.description=`${ROOMS[chapter-1][index]}. ${base.description}`;
  return {arena,terrain};

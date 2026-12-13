@@ -1,11 +1,12 @@
 import {configureTactics,planTactics,refreshInterrupts,tacticalArmor,effectiveIntent,assaultPath,tickObjectives,canDisableRelay, type TacticalEnemy} from './enemy-tactics.ts';
-import {TALENTS, CLOCKS, dischargeLimit, exposureBonus, batteryGuard, clockText, hasTalent, canLearn, hasClock, armedClocks, canClock, signatureCost, type OverclockChoice} from './expedition.ts';
+import {LEARNABLE, backdoor, CLOCKS, dischargeLimit, exposureBonus, batteryGuard, clockText, hasTalent, canLearn, hasClock, armedClocks, canClock, signatureCost, type OverclockChoice} from './expedition.ts';
+import { contractFor, contractInfo, roomDice, shuffled, type Contract } from './district-plan.ts';
 import {encounterArena} from './encounter-arenas.ts';
 import type {DistrictArena} from './district-arenas.ts';
 import { bossPlan } from './bosses.ts';
 import { bonusDamage, equippedItem, potency, weaponType, weakenPercent, siphonCredits, enemyDamage, SLOTS, type Equipment } from './equipment.ts';
 import { arenaFor, combatArena } from './district-arenas.ts';
-import { BOARD_COLUMNS, BOARD_ROWS, BOARD_SIZE, CELLS, boardCells, hasTile, connected, neighbors, onBoard, route, terrainForChapter, terrainObstacles, type TerrainId } from './battlefield.ts';
+import { BOARD_COLUMNS, BOARD_ROWS, BOARD_SIZE, CELLS, boardCells, hasTile, connected, neighbors, onBoard, pathsFrom, cellIndex, terrainCell, route, terrainForChapter, terrainObstacles, type TerrainId } from './battlefield.ts';
 import { CHAPTER_NODES, chapterFor, nodesForChapter, eventChoices, type ChapterId, type EnemyFaction } from './campaign.ts';
 export type HeroId = 'glitchborn' | 'chainbreaker' | 'nodewalker' | 'coinbroker';
 export type ItemId = 'daggers' | 'hook' | 'lantern' | 'sword' | 'armor' | 'phoenix' | 'capacitor' | 'repeater' | 'visor' | 'crown' | 'plate' | 'mantle';
@@ -40,17 +41,17 @@ ITEMS.forEach(i=>i.rarity='Salvage');
 export const NODES = CHAPTER_NODES[1];
 export const EDGES = [['threshold','bridge'],['threshold','garden'],['bridge','archive'],['bridge','cistern'],['garden','archive'],['garden','cistern'],['archive','guardian'],['cistern','guardian'],['guardian','heart']];
 export type Enemy = Position & TacticalEnemy & { marked?:boolean; exposed?:number; id: number; name: string; hp: number; maxHp: number; damage: number; type: 'husk' | 'watcher' | 'boss'; poison: number; armor?:number; phase?:number; intentDamage?:number; intent: Position[]; advancing: boolean; faction?:EnemyFaction; portrait?:number; role?:'drone'|'sniper'|'nullifier'|'enforcer'; jammed?:number; slow?:number; weaken?:number; ability?:string; lastColumn?:number };
-export type Combat = { volleys?:{enemyId:number;source:Position;tiles:Position[]}[];tactics?:boolean; memory?:Record<string,number>;gearCooldowns?:Partial<Record<Slot,number>>; arena?:DistrictArena; encounter?:string;  bossRules?:boolean; lingering?:Position[];  layout?:ChapterId; terrain?:TerrainId; travel?:{enemyId:number;path:Position[]}[]; chapter?:ChapterId; hazards?:Position[]; hazardDamage?:number; hero: Position; enemies: Enemy[]; ap: number; round: number; block: number; cooldown: number; firstStrike: boolean; obstacles: Position[]; last: string; lockout?:number };
+export type Combat = { contract?:Contract; volleys?:{enemyId:number;source:Position;tiles:Position[]}[];tactics?:boolean; memory?:Record<string,number>;gearCooldowns?:Partial<Record<Slot,number>>; arena?:DistrictArena; encounter?:string;  bossRules?:boolean; lingering?:Position[];  layout?:ChapterId; terrain?:TerrainId; travel?:{enemyId:number;path:Position[]}[]; chapter?:ChapterId; hazards?:Position[]; hazardDamage?:number; hero: Position; enemies: Enemy[]; ap: number; round: number; block: number; cooldown: number; firstStrike: boolean; obstacles: Position[]; last: string; lockout?:number };
 export type DamageRoll = {target:'hero'|'enemy';enemyId:number;damage:number;critical:boolean};
 export const CRITICAL_CHANCE=.02;
-export type Run = { resetReason?:'defeat'|'abandon'|'complete'; insight?:number;talents?:string[];overclocks?:Partial<Record<Slot,('active'|'passive')[]>>;armedClocks?:Slot[];lastHits?:DamageRoll[];climbId?:string;climbActive?:boolean;boosts?:Partial<Record<Slot,number>>;upgradeOffer?:{slot:Slot;cost:number;resolved:boolean;purchased:boolean;choice?:OverclockChoice};  id:string; chapter:ChapterId; level:number; ranks:Record<ItemId,number>; completedDepth:number; bonusPower:number; mode: Mode; heroId: HeroId; gear: Gear; loadout?:Partial<Record<Slot,Equipment>>; minted?:Equipment; mintResolved?:boolean; hp: number; maxHp: number; supplies: number; salvage: number; depth: number; nodeId: string; visited: string[]; combat: Combat | null; log: string[]; rewardTitle: string; rewardText: string; victory: boolean; outcome: string; phoenixUsed: boolean; turns: number; relic: boolean; danger: number };
+export type Run = { mapSeed?:number; resetReason?:'defeat'|'abandon'|'complete'; insight?:number;talents?:string[];overclocks?:Partial<Record<Slot,('active'|'passive')[]>>;armedClocks?:Slot[];lastHits?:DamageRoll[];climbId?:string;climbActive?:boolean;boosts?:Partial<Record<Slot,number>>;upgradeOffer?:{slot:Slot;cost:number;resolved:boolean;purchased:boolean;choice?:OverclockChoice};  id:string; chapter:ChapterId; level:number; ranks:Record<ItemId,number>; completedDepth:number; bonusPower:number; mode: Mode; heroId: HeroId; gear: Gear; loadout?:Partial<Record<Slot,Equipment>>; minted?:Equipment; mintResolved?:boolean; hp: number; maxHp: number; supplies: number; salvage: number; depth: number; nodeId: string; visited: string[]; combat: Combat | null; log: string[]; rewardTitle: string; rewardText: string; victory: boolean; outcome: string; phoenixUsed: boolean; turns: number; relic: boolean; danger: number };
 export const heroFor = (r: Run) => HEROES.find(h => h.id === r.heroId)!;
 export const itemFor = (id: ItemId) => ITEMS.find(i => i.id === id)!;
 export const nodeFor = (id: string, chapter:ChapterId=1) => nodesForChapter(chapter).find(n => n.id === id)!;
 export const ranksZero=():Record<ItemId,number>=>({daggers:0,sword:0,hook:0,lantern:0,armor:0,phoenix:0,capacitor:0,repeater:0,visor:0,crown:0,plate:0,mantle:0});
 export const climbBoost=(r:Run,slot:Slot)=>r.boosts?.[slot]??0;
 export const upgradeBenefit=(slot:Slot)=>({weapon:'+2 weapon and signature damage',tool:'+3 starting guard each encounter',charm:'+2 guard when bracing',cranial:'+2 signature damage',chassis:'+4 maximum health and restore 4 health'})[slot];
-export function clearClimb(r:Run){r.maxHp-=climbBoost(r,'chassis')*4;r.hp=Math.min(r.hp,r.maxHp);r.boosts={};r.talents=[];r.insight=0;r.overclocks={};r.armedClocks=[];r.bonusPower=0;r.climbActive=false;}
+export function clearClimb(r:Run){delete r.mapSeed;r.maxHp-=climbBoost(r,'chassis')*4;r.hp=Math.min(r.hp,r.maxHp);r.boosts={};r.talents=[];r.insight=0;r.overclocks={};r.armedClocks=[];r.bonusPower=0;r.climbActive=false;}
 export const weaponDamage=(r:Run)=>(r.gear.weapon==='sword'?7:['capacitor','repeater'].includes(r.gear.weapon)?6:5)+(r.level-1)+r.ranks[r.gear.weapon]*2+r.bonusPower+bonusDamage(r)+climbBoost(r,'weapon')*2;
 export const skillDamage=(r:Run)=>heroFor(r).skillDamage+(r.level-1)*2+r.ranks[r.gear.weapon]*2+r.bonusPower+bonusDamage(r)+(r.gear.cranial==='visor'?2+(r.ranks.visor??0):r.gear.cranial==='crown'?(r.ranks.crown??0):0)+potency(equippedItem(r,'cranial'))+climbBoost(r,'weapon')*2+climbBoost(r,'cranial')*2;
 export const moveRange=(r:Run)=>r.gear.tool==='hook'?3+Math.ceil(r.ranks.hook/2):2;
@@ -76,7 +77,7 @@ export function blinkLanding(c:Combat,target:Position):Position|undefined {
  return neighbors(target).filter(p=>connected(c,target,p)&&!c.obstacles.some(o=>same(o,p))&&!c.enemies.some(e=>e.hp>0&&same(e,p))).sort((a,b)=>distance(a,c.hero)-distance(b,c.hero))[0];
 }
 export function canAttack(r:Run,enemy:Enemy,skill=false):boolean {
- const c=r.combat;if(!c||c.ap<(skill?signatureCost(r):1)||enemy.hp<=0||(skill&&(c.cooldown>0||(c.lockout??0)>0)))return false;
+ const c=r.combat;if(!c||c.ap<(skill?signatureCost(r,enemy):1)||enemy.hp<=0||(skill&&(c.cooldown>0||(c.lockout??0)>0)))return false;
  const range=skill?heroFor(r).skillRange:basicRange(r);
  if(distance(c.hero,enemy)>range)return false;
  if(skill&&r.heroId==='glitchborn')return !!blinkLanding(c,enemy);
@@ -135,15 +136,47 @@ function enterCombat(r:Run,boss:boolean){
  });
  const guard=climbBoost(r,'tool')*3+potency(equippedItem(r,'tool'))+(r.heroId==='chainbreaker'?5+r.level-1:0)+(r.gear.tool==='hook'?r.ranks.hook*2:r.ranks.lantern*3);
  const obstacles=ch>=6?[{x:2,y:0},{x:2,y:2},{x:4,y:2}]:boss?[{x:2,y:1},{x:3,y:3}]:[{x:2,y:0},{x:3,y:3}];
- const {terrain,arena}=encounterArena(ch,r.nodeId), floor=boardCells({layout:ch,arena}), occupied:Position[]=[{x:0,y:2}];
- for(const enemy of enemies){const candidates=floor.filter(p=>!occupied.some(o=>same(o,p))&&!arena.props.some(o=>same(o,p))).sort((a,b)=>distance(a,enemy)-distance(b,enemy));const spot=candidates[0];enemy.x=spot.x;enemy.y=spot.y;occupied.push(spot);}
+ const dice=roomDice(r.mapSeed??0,ch,r.nodeId,"formation");
+ const {terrain,arena}=encounterArena(ch,r.nodeId,r.mapSeed), floor=boardCells({layout:ch,arena}), occupied:Position[]=[{x:0,y:2}];
+ // Commanders need a fighting platform, with at least two exits for melee builds.
+ const approaches=(p:Position)=>neighbors(p).filter(q=>connected({terrain,arena},p,q)&&!arena.props.some(o=>same(o,q)));
+ const clear:Position[]=[];
+ for(const enemy of enemies){
+  const candidates=floor.filter(p=>!occupied.some(o=>same(o,p))&&!arena.props.some(o=>same(o,p)))
+   .sort((a,b)=>distance(a,enemy)-distance(b,enemy));
+  const nearby=candidates.filter(p=>p.x>=4&&distance(p,enemy)<=2);
+  let spot=candidates[0];
+  if(r.mapSeed!==undefined&&enemy.type==='boss'){
+   spot=candidates.find(p=>p.x>=3&&!terrainCell(terrain,p).stair&&approaches(p).length>=2)??spot;
+   clear.push(...approaches(spot).slice(0,2));
+  }else if(r.mapSeed!==undefined&&enemy.id!==1&&nearby.length){
+   const options=shuffled(nearby,dice);
+   spot=options.find(p=>!clear.some(q=>same(q,p)))??options[0];
+  }
+  enemy.x=spot.x;enemy.y=spot.y;occupied.push(spot);
+ }
  const props=arena.solid?arena.props:[];
- const scenery=terrainObstacles(terrain,[...props,...obstacles,{x:6,y:3},{x:7,y:1}],ch,[...occupied,...(!arena.solid?arena.props:[])],arena);
+ const cover=r.mapSeed===undefined?[...obstacles,{x:6,y:3},{x:7,y:1}]:shuffled(floor.filter(p=>p.x>=2&&!same(p,{x:3,y:1})),dice).slice(0,obstacles.length+2);
+ const intro=ch===1&&r.nodeId==='bridge';
+ if(intro)cover.splice(0,cover.length,{x:2,y:0},...cover.filter(p=>p.x>=5).slice(0,3));
+ const scenery=terrainObstacles(terrain,[...props,...cover],ch,[...occupied,...clear,...(intro?[{x:2,y:2},{x:1,y:1}]:[]),{x:1,y:2},{x:0,y:3},{x:3,y:1},...(!arena.solid?arena.props:[])],arena);
  if(arena.solid){arena.props=arena.props.filter(p=>scenery.some(q=>same(p,q)));if(!arena.props.length&&scenery.length)arena.props=[scenery[0]];}
 
  r.upgradeOffer=undefined;r.mintResolved=undefined;r.minted=undefined;
  r.combat={tactics:true,arena,encounter:r.nodeId,bossRules:boss,layout:ch,terrain,chapter:ch,hero:{x:0,y:2},enemies,ap:3,round:1,block:guard,cooldown:0,firstStrike:true,obstacles:scenery,last:'Security is closing in. Read the red attack tiles before spending your actions.',lockout:0};
- configureTactics(r.combat);planEnemies(r.combat);r.mode='combat';append(r,boss?`${chapterFor(ch).boss} activates the district lockdown.`:elite?'An elite security formation blocks the checkpoint.':chapterFor(ch).mechanic);
+ configureTactics(r.combat);
+ if(r.mapSeed!==undefined){
+  const c=r.combat,contract=contractFor(r.mapSeed,ch,r.nodeId);
+  c.contract={kind:contract.kind,status:'open'};
+  if(contract.kind==='drop'){
+   const sites=shuffled(floor.filter(p=>!arena.props.some(q=>same(p,q))),dice);
+   const paths=pathsFrom(c,c.hero,6);
+   const destinations=sites.map(p=>({p,steps:(paths.get(cellIndex(p))?.length??0)-1})).filter(d=>d.steps>0);
+   c.contract.beacon=(destinations.find(d=>d.steps>=4)??destinations.sort((a,b)=>b.steps-a.steps)[0])?.p;
+   if(!c.contract.beacon)c.contract.kind='clean';
+  }
+ }
+ planEnemies(r.combat);r.mode='combat';append(r,boss?`${chapterFor(ch).boss} activates the district lockdown.`:elite?'An elite security formation blocks the checkpoint.':chapterFor(ch).mechanic);
 }
 function hurt(r:Run,amount:number){
   r.hp=Math.max(0,r.hp-amount);
@@ -151,14 +184,23 @@ function hurt(r:Run,amount:number){
   else if(r.hp<=0){clearClimb(r);r.mode='result';r.outcome='Operation compromised';r.victory=false;append(r,'Campaign ended. All progression resets; minted equipment returns to the safehouse.');}
 }
 function reward(r:Run,title:string,text:string,amount:number){const credits=r.heroId==='coinbroker'?Math.floor(amount*1.25):amount;r.completedDepth=r.depth;r.salvage+=credits;r.mode='reward';r.rewardTitle=title;r.rewardText=text;append(r,`${title} · +${credits} credits${r.heroId==='coinbroker'&&amount?' (Off-chain dividends)':''}`);}
-function combatWon(r:Run,random:()=>number=Math.random){const n=nodeFor(r.nodeId,r.chapter);r.combat=null;if(n.kind==='boss'){r.relic=true;r.mintResolved=true;if(r.chapter<9){r.insight=(r.insight??1)+1;const slots=SLOTS.filter(s=>r.gear[s]);r.upgradeOffer={slot:slots[Math.min(slots.length-1,Math.floor(random()*slots.length))],cost:60+r.chapter*20,resolved:false,purchased:false};}reward(r,`${chapterFor(r.chapter).name}: network severed`,chapterFor(r.chapter).ending,n.reward);}else{if(n.kind==='elite')r.bonusPower++;reward(r,n.kind==='elite'?'Elite checkpoint broken':'Patrol neutralized',n.kind==='elite'?'Captured equipment grants +1 damage for the rest of this operation.':'The patrol is disabled. Recover its off-chain credits and an intact medical supply.',n.reward);r.supplies++;}}
+function combatWon(r:Run,random:()=>number=Math.random){const n=nodeFor(r.nodeId,r.chapter),job=r.combat?.contract;
+ if(job?.kind==='rush'&&job.status==='open')job.status='secured';
+ if(job?.kind==='clean'&&job.status==='open')job.status='secured';
+ r.combat=null;if(n.kind==='boss'){r.relic=true;r.mintResolved=true;if(r.chapter<9){r.insight=(r.insight??1)+1;const slots=SLOTS.filter(s=>r.gear[s]);r.upgradeOffer={slot:slots[Math.min(slots.length-1,Math.floor(random()*slots.length))],cost:60+r.chapter*20,resolved:false,purchased:false};}reward(r,`${chapterFor(r.chapter).name}: network severed`,chapterFor(r.chapter).ending,n.reward);}else{if(n.kind==='elite')r.bonusPower++;reward(r,n.kind==='elite'?'Elite checkpoint broken':'Patrol neutralized',n.kind==='elite'?'Captured equipment grants +1 damage for the rest of this operation.':'The patrol is disabled. Recover its off-chain credits and an intact medical supply.',n.reward);r.supplies++;}
+ if(job){
+  const info=contractInfo(job),secured=job.status==='secured';
+  if(secured){if(job.kind==='drop')r.supplies++;else r.salvage+=job.kind==='rush'?45:60;}
+  r.rewardText+=' '+info.name+(secured?' completed. Bonus: '+info.prize+'.':' missed. No bonus.');
+ }
+}
 export type GameAction = {type:'disableRelay';id:number}|{type:'learnTalent';id:string}|{type:'armClock';slot:Slot}|{type:'overclock';slot:Slot;id?:number}|{type:'upgradeGear';choice?:OverclockChoice}|{type:'skipUpgrade'}|{type:'begin'}|{type:'visit';id:string}|{type:'event';choice:string}|{type:'continue'}|{type:'extract'}|{type:'move';position:Position}|{type:'attack';id:number;skill?:boolean}|{type:'guard'}|{type:'end'}|{type:'heal'};
 export function transition(original:Run,action:GameAction,random:()=>number=Math.random):Run{
   const r=structuredClone(original);const c=r.combat;r.lastHits=[];
   const hit=(target:DamageRoll['target'],enemyId:number,base:number)=>{const critical=random()<CRITICAL_CHANCE,damage=base*(critical?2:1);r.lastHits!.push({target,enemyId,damage,critical});return damage;};
   if(action.type==='learnTalent'){
     if(!canLearn(r,action.id))return original;
-    r.talents=[...(r.talents??[]),action.id];append(r,'Doctrine learned: '+TALENTS.find(t=>t.id===action.id)!.name+'.');return r;
+    r.talents=[...(r.talents??[]),action.id];append(r,'Doctrine learned: '+LEARNABLE.find(t=>t.id===action.id)!.name+'.');return r;
   }
   if(action.type==='armClock'){
     if(!r.climbActive||!['map','reward','result'].includes(r.mode)||!hasClock(r,action.slot,'active'))return original;
@@ -179,7 +221,7 @@ export function transition(original:Run,action:GameAction,random:()=>number=Math
     append(r,itemFor(r.gear[offer.slot]!).name+' overclocked: '+(choice==='calibrate'?upgradeBenefit(offer.slot):choice==='active'?CLOCKS[offer.slot].name:CLOCKS[offer.slot].passive)+'.');return r;
   }
   if(action.type==='skipUpgrade'&&r.mode==='reward'&&r.upgradeOffer&&!r.upgradeOffer.resolved){r.upgradeOffer.resolved=true;return r;}
-  if(action.type==='begin'&&r.mode==='camp'){delete r.resetReason;r.climbActive=true;r.climbId??=r.id;r.mode='map';append(r,`${heroFor(r).name} joins the Alpha City uprising.`);return r;}
+  if(action.type==='begin'&&r.mode==='camp'){delete r.resetReason;r.mapSeed=Math.floor(random()*4294967296)>>>0;r.climbActive=true;r.climbId??=r.id;r.mode='map';append(r,`${heroFor(r).name} joins the Alpha City uprising.`);return r;}
   if(action.type==='visit'&&r.mode==='map'){
     if(!availableNodes(r).some(n=>n.id===action.id))return original;
     const n=nodeFor(action.id,r.chapter);r.nodeId=n.id;r.depth=n.depth;r.visited.push(n.id);
@@ -202,13 +244,24 @@ export function transition(original:Run,action:GameAction,random:()=>number=Math
   if(r.mode!=='combat'||!c)return original;
   if(action.type==='move'){
     if(c.ap<1||same(c.hero,action.position)||!reachable(c,c.hero,action.position,moveRange(r)))return original;
-    c.hero={...action.position};c.ap--;const m=c.memory??={};m.moved=1;if(!m.moveGuard&&hasClock(r,'tool','passive')){c.block+=3;m.moveGuard=1;}if(!m.airGuard&&hasTalent(r,'airgap')&&!c.enemies.some(e=>distance(e,c.hero)<=2)){c.block+=4;m.airGuard=1;}c.last='Position changed. The marked attacks stay where they were.';return r;
+    c.hero={...action.position};
+    if(c.contract?.status==="open"&&c.contract.beacon&&same(c.hero,c.contract.beacon))c.contract.status="secured";
+    c.ap--;const m=c.memory??={};m.moved=1;if(!m.moveGuard&&hasClock(r,'tool','passive')){c.block+=3;m.moveGuard=1;}if(!m.airGuard&&hasTalent(r,'airgap')&&!c.enemies.some(e=>distance(e,c.hero)<=2)){c.block+=4;m.airGuard=1;
+      if(hasTalent(r,'quarantine')){
+        for(const e of c.enemies)if(e.weaken)e.weaken=Math.max(40,e.weaken);
+        refreshInterrupts(c);
+      }}c.last='Position changed. The marked attacks stay where they were.';return r;
   }
   if(action.type==='guard'){
-    if(c.ap<1)return original;c.ap--;const m=c.memory??={};c.block+=guardAmount(r)+(hasTalent(r,'coil')&&!m.braced?3:0);m.braced=1;if(hasTalent(r,'bailout')&&!m.bailout&&r.hp<=r.maxHp/2){m.bailout=1;if(r.salvage>=15){r.salvage-=15;r.hp=Math.min(r.maxHp,r.hp+6);}else c.block+=3;}c.last=`Brace: +${guardAmount(r)} guard until the next enemy turn.`;append(r,c.last);return r;
+    if(c.ap<1)return original;c.ap--;const m=c.memory??={};c.block+=guardAmount(r)+(hasTalent(r,'coil')&&!m.braced?3:0);m.braced=1;
+    if(hasTalent(r,'escrow')&&!m.hybrid&&r.salvage>=10){
+      const marked=c.enemies.filter(e=>e.marked&&!e.jammed).sort((a,b)=>distance(c.hero,a)-distance(c.hero,b))[0];
+      if(marked){marked.marked=false;marked.jammed=1;r.salvage-=10;m.hybrid=1;refreshInterrupts(c);}
+    }
+    if(hasTalent(r,'bailout')&&!m.bailout&&r.hp<=r.maxHp/2){m.bailout=1;if(r.salvage>=15){r.salvage-=15;r.hp=Math.min(r.maxHp,r.hp+6);}else c.block+=3;}c.last='Brace grants '+(c.block-original.combat!.block)+' guard this turn.'+(r.salvage<original.salvage?' Spent '+(original.salvage-r.salvage)+' credits.':'');append(r,c.last);return r;
   }
   const primary=(enemy:Enemy,base:number,kind:'basic'|'signature'|'gear')=>{
-    const m=c.memory??={},poisoned=enemy.poison>0,suppressed=(enemy.weaken??0)>0;
+    const m=c.memory??={},poisoned=enemy.poison>0,marked=enemy.marked,suppressed=(enemy.weaken??0)>0;
     let damage=base;if(c.firstStrike&&r.heroId==='glitchborn')damage+=3;c.firstStrike=false;
     if(hasTalent(r,'momentum')&&m.moved&&!m.momentum){damage+=3;m.momentum=1;}
     if(hasTalent(r,'convert')&&m.braced&&!m.convert){const charge=Math.min(6,c.block);c.block-=charge;damage+=charge;m.convert=1;}
@@ -217,10 +270,18 @@ export function transition(original:Run,action:GameAction,random:()=>number=Math
     if(hasTalent(r,'redline')&&r.hp<=r.maxHp/2)damage+=4;
     if(hasClock(r,'weapon','passive')&&enemy.hp<=enemy.maxHp/2)damage+=3;
     if(enemy.exposed){damage+=enemy.exposed;enemy.exposed=0;}
+    if(!m.hybrid){
+      if(hasTalent(r,'afterimage')&&m.moved&&poisoned){enemy.jammed=1;enemy.poison=0;m.hybrid=1;}
+      if(hasTalent(r,'bloodtrail')&&kind==='basic'&&m.moved){
+        for(const e of c.enemies)if(e.id!==enemy.id&&distance(e,enemy)<=2)e.poison=Math.max(e.poison,2);
+        m.hybrid=1;
+      }
+      if(hasTalent(r,'flywheel')&&m.braced&&enemy.slow){c.ap++;m.hybrid=1;}
+    }
     if(kind==='signature'){
       if(hasTalent(r,'catalyst')&&poisoned){damage+=Math.min(3,enemy.poison)*3;enemy.poison=0;}
       if(hasTalent(r,'relay'))damage-=2;
-      if(hasTalent(r,'overdrive')&&c.ap>=3)damage+=6;
+      if(backdoor(r,enemy))damage-=4;else if(hasTalent(r,'overdrive')&&c.ap>=3)damage+=6;
       if(hasTalent(r,'bid')&&enemy.marked&&r.salvage>=12){r.salvage-=12;damage+=5;}
       if(hasTalent(r,'liquidity')&&r.salvage<40)damage+=4;
       if(hasClock(r,'cranial','passive')&&!m.focus){damage+=4;m.focus=1;}
@@ -239,6 +300,7 @@ export function transition(original:Run,action:GameAction,random:()=>number=Math
     if((hasTalent(r,'silence')&&poisoned)||(kind==='basic'&&hasTalent(r,'suppress')))enemy.weaken=Math.max(enemy.weaken??0,25);
     if(kind==='basic'&&hasTalent(r,'levy')&&!enemy.marked){enemy.marked=true;r.salvage+=4;}
     if(enemy.hp<=0){
+      if(hasTalent(r,'writeoff')&&marked){r.salvage+=10;c.block+=5;}
       if(hasTalent(r,'escape')&&m.moved&&!m.escape){c.ap++;m.escape=1;}
       if(hasTalent(r,'reset')&&!m.reset){m.reset=1;m.killReset=1;}
       if(hasTalent(r,'contagion'))c.enemies.forEach(e=>{if(e.hp>0&&distance(e,enemy)<=2)e.poison=Math.max(2,e.poison);});
@@ -268,10 +330,10 @@ export function transition(original:Run,action:GameAction,random:()=>number=Math
   }
   if(action.type==='attack'){
     const enemy=c.enemies.find(e=>e.id===action.id&&e.hp>0);if(!enemy)return original;
-    const hero=heroFor(r);const cost=action.skill?signatureCost(r):1,unbound=!!action.skill&&hasTalent(r,'unbound')&&r.hp<=r.maxHp/2;
+    const hero=heroFor(r);const cost=action.skill?signatureCost(r,enemy):1,unbound=!!action.skill&&hasTalent(r,'unbound')&&r.hp<=r.maxHp/2;
     if(!canAttack(r,enemy,action.skill))return original;
     if(action.skill&&r.heroId==='glitchborn'){
-      const landing=blinkLanding(c,enemy);if(!landing)return original;c.hero=landing;
+      const landing=blinkLanding(c,enemy);if(!landing)return original;c.hero=landing;if(c.contract?.status==="open"&&c.contract.beacon&&same(c.hero,c.contract.beacon))c.contract.status="secured";
     }
     let damage=action.skill?skillDamage(r):weaponDamage(r);
     if(!action.skill&&weaponType(r)!=='Umbral')damage=Math.max(1,damage-tacticalArmor(c,enemy));
@@ -289,6 +351,7 @@ export function transition(original:Run,action:GameAction,random:()=>number=Math
     c.travel=[];c.volleys=[];r.turns++;const arena=combatArena(c);if(c.layout===2&&arena?.props.some(p=>distance(p,c.hero)===1))c.block+=3;if(r.gear.charm==='armor')c.block+=armorGuard(r);if(r.gear.chassis==='mantle')c.block+=2+(r.ranks.mantle??0);let total=0;
     c.enemies.forEach(e=>{if(e.poison>0){e.hp-=poisonDamage(r);e.poison--;}});c.enemies=c.enemies.filter(e=>e.hp>0);refreshInterrupts(c);
     if(!c.enemies.length){combatWon(r,random);return r;}
+    const slowed=new Set(c.enemies.filter(e=>e.slow).map(e=>e.id));
     let jamHit=false;c.lingering=[];const acting=[...c.enemies],objectiveMessages=tickObjectives(c);
     acting.forEach(e=>{
       if((e.jammed??0)>0){e.jammed!--;e.slow=0;e.weaken=0;return;}
@@ -309,9 +372,17 @@ export function transition(original:Run,action:GameAction,random:()=>number=Math
     });
     if(c.hazards?.some(p=>same(p,c.hero)))total+=c.hazardDamage??0;
     if(arena?.damage&&arena.props.some(p=>same(p,c.hero)))total+=arena.damage;
-    const absorbed=Math.min(total,c.block),carry=hasClock(r,'chassis','passive')?Math.min(3,Math.max(0,c.block-total)):0;const damage=Math.max(0,total-c.block);const m=c.memory??={};if(hasTalent(r,'counter'))m.charge=Math.max(m.charge??0,Math.min(8,Math.floor(absorbed*.4)));if(hasTalent(r,'hedge')&&damage>0){const payment=Math.min(8,damage,24-(m.hedgePaid??0));r.salvage+=payment;m.hedgePaid=(m.hedgePaid??0)+payment;}hurt(r,damage);if(r.hp<=0)return r;
+    const absorbed=Math.min(total,c.block),carry=hasClock(r,'chassis','passive')?Math.min(3,Math.max(0,c.block-total)):0;const damage=Math.max(0,total-c.block);const m=c.memory??={};if(hasTalent(r,'counter'))m.charge=Math.max(m.charge??0,Math.min(8,Math.floor(absorbed*.4)));if(hasTalent(r,'hedge')&&damage>0){const payment=Math.min(8,damage,24-(m.hedgePaid??0));r.salvage+=payment;m.hedgePaid=(m.hedgePaid??0)+payment;}if(hasTalent(r,'rebound')&&absorbed>=6){
+      for(const e of c.enemies)if(slowed.has(e.id)&&r.lastHits!.some(h=>h.target==='hero'&&h.enemyId===e.id))e.jammed=1;
+      refreshInterrupts(c);
+    }
+    if(c.contract?.status==='open'){
+      const kind=c.contract.kind;
+      if((kind==='clean'&&damage>0)||(kind==='drop'&&c.round>=3)||(kind==='rush'&&c.round>=5))c.contract.status='failed';
+    }
+    hurt(r,damage);if(r.hp<=0)return r;
     c.last=damage?`Enemy turn: ${damage} damage taken. Find safety before the next strike.`:total?'Your guard absorbs the attack.':'You evade every attack. The next intentions are revealed.';if(jamHit)c.last+=' Signature jammed for your next turn.';c.last+=' '+objectiveMessages.join(' ');
-    if(r.lastHits!.some(h=>h.critical))c.last+=' Critical strike: double damage.';append(r,c.last);c.block=carry;const bankedAP=c.ap;c.ap=3+(hasTalent(r,'absorb')&&total>0&&damage===0?1:0);for(const key of ['moved','moveGuard','airGuard','momentum','braced','convert','escape','reset','parallelGear','parallelSkill','rebated'])delete m[key];for(const e of c.enemies)e.exposed=0;for(const slot of SLOTS)if(c.gearCooldowns?.[slot])c.gearCooldowns[slot]=Math.max(0,c.gearCooldowns[slot]!-1);c.round++;c.cooldown=Math.max(0,c.cooldown-1-(hasTalent(r,'coldboot')&&bankedAP>0?1:0)-(c.layout===4&&arena?.props.some(p=>distance(p,c.hero)===1)?1:0));c.lockout=jamHit?1:0;planEnemies(c);return r;
+    if(r.lastHits!.some(h=>h.critical))c.last+=' Critical strike: double damage.';append(r,c.last);c.block=carry;const bankedAP=c.ap;c.ap=3+(hasTalent(r,'absorb')&&total>0&&damage===0?1:0);for(const key of ['hybrid','moved','moveGuard','airGuard','momentum','braced','convert','escape','reset','parallelGear','parallelSkill','rebated'])delete m[key];for(const e of c.enemies)e.exposed=0;for(const slot of SLOTS)if(c.gearCooldowns?.[slot])c.gearCooldowns[slot]=Math.max(0,c.gearCooldowns[slot]!-1);c.round++;c.cooldown=Math.max(0,c.cooldown-1-(hasTalent(r,'coldboot')&&bankedAP>0?1:0)-(c.layout===4&&arena?.props.some(p=>distance(p,c.hero)===1)?1:0));c.lockout=jamHit?1:0;planEnemies(c);return r;
   }
   return original;
 }

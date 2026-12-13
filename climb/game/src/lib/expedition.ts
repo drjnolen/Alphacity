@@ -1,4 +1,5 @@
-import type {HeroId, Run, Slot} from './game.ts';
+import {HYBRIDS,HYBRID_COST,hybridFor,hybridReady} from './specializations.ts';
+import type {Enemy,HeroId, Run, Slot} from './game.ts';
 
 export type Talent = {id:string;hero:HeroId;branch:string;name:string;text:string;cost:number;requires?:string};
 const branch=(hero:HeroId,name:string,rows:[string,string,string][]):Talent[]=>rows.map(([id,title,text],i)=>({id,hero,branch:name,name:title,text,cost:i<2?1:i===2?2:3,requires:i?rows[i-1][0]:undefined}));
@@ -44,10 +45,12 @@ export const TALENTS:Talent[]=[
   ['liquidity','Liquid reserves','Below 40 unsecured credits, basic hits deal +2 and Market Crash deals +4 damage.'],
   ['bailout','Bailout','Once per encounter, bracing at half health or less spends 15 credits to heal 6. If unaffordable, gain 3 guard instead.']]),
 ];
-export const hasTalent=(r:Run,id:string)=>!!r.talents?.includes(id)&&TALENTS.some(t=>t.id===id&&t.hero===r.heroId);
-export const talentPoints=(r:Run)=>Math.max(0,(r.insight??1)-TALENTS.filter(t=>hasTalent(r,t.id)).reduce((n,t)=>n+t.cost,0));
+export const LEARNABLE=[...TALENTS,...HYBRIDS.map(t=>({...t,cost:HYBRID_COST,requires:undefined}))];
+export const hasTalent=(r:Run,id:string)=>!!r.talents?.includes(id)&&LEARNABLE.some(t=>t.id===id&&t.hero===r.heroId);
+export const talentPoints=(r:Run)=>Math.max(0,(r.insight??1)-LEARNABLE.filter(t=>hasTalent(r,t.id)).reduce((n,t)=>n+t.cost,0));
 export const canLearn=(r:Run,id:string)=>{
- const t=TALENTS.find(t=>t.id===id&&t.hero===r.heroId);
+ const hybrid=hybridFor(id);if(hybrid&&!hybridReady(r.talents??[],hybrid))return false;
+ const t=LEARNABLE.find(t=>t.id===id&&t.hero===r.heroId);
  return !!t&&r.climbActive===true&&['map','reward','result'].includes(r.mode)&&!hasTalent(r,id)&&talentPoints(r)>=t.cost&&(!t.requires||hasTalent(r,t.requires));
 };
 export type OverclockChoice='calibrate'|'active'|'passive';
@@ -60,7 +63,13 @@ export const CLOCKS:Record<Slot,{name:string;text:string;passive:string;passiveT
 };
 export const hasClock=(r:Run,slot:Slot,kind:'active'|'passive')=>!!r.overclocks?.[slot]?.includes(kind);
 export const armedClocks=(r:Run)=>(r.armedClocks??[]).filter(s=>hasClock(r,s,'active')&&r.gear[s]);
-export const signatureCost=(r:Run)=>hasTalent(r,'unbound')&&r.hp<=r.maxHp/2?1:hasTalent(r,'overdrive')&&(r.combat?.ap??0)>=3?3:2;
+export function backdoor(r:Run,enemy?:Enemy){
+ const c=r.combat;
+ if(!c||!hasTalent(r,'backdoor'))return false;
+ const range=(e:Enemy)=>Math.abs(e.x-c.hero.x)+Math.abs(e.y-c.hero.y);
+ return !c.enemies.some(e=>e.hp>0&&range(e)<=2)&&(enemy?[enemy]:c.enemies).some(e=>e.hp>0&&(e.weaken??0)>0&&range(e)<=4);
+}
+export const signatureCost=(r:Run,enemy?:Enemy)=>backdoor(r,enemy)?1:hasTalent(r,'unbound')&&r.hp<=r.maxHp/2?1:hasTalent(r,'overdrive')&&(r.combat?.ap??0)>=3?3:2;
 export const canClock=(r:Run,slot:Slot,id?:number)=>{
  const c=r.combat,clock=CLOCKS[slot];
  if(!c||r.mode!=='combat'||!clock||!armedClocks(r).includes(slot)||c.ap<clock.cost||(c.gearCooldowns?.[slot]??0)>0||(c.lockout??0)>0)return false;

@@ -5,7 +5,7 @@ import type {Slot} from '@/lib/game';
 'use client';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowUpRight, Footprints, Layers3, Minus, Plus, RotateCcw } from 'lucide-react';
-import { BOARD_COLUMNS, BOARD_ROWS, CELLS, ISO, boardCells, sceneBounds, elevation, project, projectCell, route, terrainCell, terrainName, surfaceCorners, tileLabel, type TerrainCell } from '@/lib/battlefield';
+import { BOARD_COLUMNS, BOARD_ROWS, CELLS, ISO, boardCells, sceneBounds, elevation, project, projectCell, pathsFrom, cellIndex, terrainCell, terrainName, surfaceCorners, tileLabel, type TerrainCell } from '@/lib/battlefield';
 import { canAttack, heroFor, moveRange, same, type ActionMode, type Combat, type Enemy, type Position, type Run } from '@/lib/game';
 import type { CombatCue } from '@/lib/combat-feedback';
 import { ENEMY_ART_FRAMES } from '@/lib/enemy-art-frames';
@@ -25,7 +25,7 @@ function Bodies({ id }: { id: string }) {
   return <>{BODY_BOUNDS.map(([x, y, w, h], i) => <symbol key={i} id={`${id}-body-${i}`} viewBox={`${x} ${y} ${w} ${h}`} preserveAspectRatio="xMidYMax meet" overflow="hidden">
     {/* A viewBox scales the atlas but does not isolate its pixels in letterboxed space. */}
     <g clipPath={`url(#${id}-bounds-${i})`}>
-      <image href={`/climb/assets/art/alpha-${i < 4 ? 'rebel' : 'enemy'}-bodies.png`} width="1774" height="887" clipPath={i < 4 ? `url(#${id}-crop-${i})` : undefined}/>
+      <image href={`/climb/assets/art/alpha-${i < 4 ? 'rebel' : 'enemy'}-bodies.webp`} width="1774" height="887" clipPath={i < 4 ? `url(#${id}-crop-${i})` : undefined}/>
     </g>
   </symbol>)}
     {BODY_BOUNDS.map(([x,y,width,height],i)=><clipPath key={`bounds-${i}`} id={`${id}-bounds-${i}`} clipPathUnits="userSpaceOnUse"><rect x={x} y={y} width={width} height={height}/></clipPath>)}
@@ -55,7 +55,7 @@ function Ground({ cell, chapter, id }: { cell: TerrainCell; chapter: number; id:
   return <g aria-hidden="true">
     <Prism x0={cell.x-.5} y0={cell.y-.5} x1={cell.x+.5} y1={cell.y+.5} height={cell.height} id={id}/>
     <g transform={`matrix(.76 -.38 .76 .38 ${center.x-76} ${center.y})`} pointerEvents="none">
-      <svg width="100" height="100" viewBox={`${atlasX} ${atlasY} ${418/BOARD_COLUMNS} ${418/BOARD_ROWS}`} preserveAspectRatio="none" className="iso-floor-texture"><image href="/climb/assets/art/alpha-floors.png" width="1254" height="1254"/></svg>
+      <svg width="100" height="100" viewBox={`${atlasX} ${atlasY} ${418/BOARD_COLUMNS} ${418/BOARD_ROWS}`} preserveAspectRatio="none" className="iso-floor-texture"><image href="/climb/assets/art/alpha-floors.webp" width="1254" height="1254"/></svg>
     </g>
     <polygon points={diamond(center,75,37.5)} className="iso-grid-edge"/>
   </g>;
@@ -127,7 +127,7 @@ function EnvironmentProp({id,chapter,center}:{id:string;chapter:number;center:Po
  const [x,y,w,h]=FEATURE_BOUNDS[chapter-1],low=chapter===3,width=low?122:112,height=low?70:126;
  return <svg x={center.x-width/2} y={center.y-height+9} width={width} height={height} viewBox={`${x} ${y} ${w} ${h}`} preserveAspectRatio="xMidYMax meet" overflow="hidden" className={`iso-environment-prop iso-environment-${chapter}`} pointerEvents="none">
   <defs><clipPath id={id} clipPathUnits="userSpaceOnUse"><rect x={x} y={y} width={w} height={h}/></clipPath></defs>
-  <image href="/climb/assets/art/alpha-district-features.png" width="1254" height="1254" clipPath={`url(#${id})`}/>
+  <image href="/climb/assets/art/alpha-district-features.webp" width="1254" height="1254" clipPath={`url(#${id})`}/>
  </svg>;
 }
 
@@ -137,18 +137,27 @@ export default function IsometricBattlefield({ run, actionMode, clockSlot='weapo
   const id = `iso-${useId().replace(/[^a-zA-Z0-9]/g,'')}`, c = run.combat!, hero = heroFor(run), chapter = chapterFor(run.chapter);
   const heroTravel=useMemo(()=>cue?.destination?(cue.path??[cue.source,cue.destination]):[],[cue]);
   const [hovered, setHovered] = useState<Position | null>(null), [zoom,setZoom] = useState(1);
-  const cells=boardCells(c), bounds=sceneBounds(c), arena=combatArena(c);
-  const targets = cells.map(p => ({p,path:route(c,c.hero,p,moveRange(run))}));
-  const preview = !busy && actionMode === 'move' && hovered ? targets.find(t=>same(t.p,hovered))?.path : undefined;
+  const arena=combatArena(c),range=moveRange(run);
+  const {cells,bounds,paths,attacks}=useMemo(()=>{
+    const cells=boardCells(c).sort((a,b)=>a.y-a.x-(b.y-b.x)||a.x-b.x);
+    const attacks=new Map<number,Enemy[]>();
+    for(const enemy of c.enemies)for(const tile of effectiveIntent(c,enemy)){
+      const k=cellIndex(tile),list=attacks.get(k)??[];
+      if(!list.includes(enemy))list.push(enemy);
+      attacks.set(k,list);
+    }
+    return {cells,bounds:sceneBounds(c),paths:pathsFrom(c,c.hero,range),attacks};
+  },[c,range]);
+  const preview=!busy&&actionMode==='move'&&hovered?paths.get(cellIndex(hovered)):undefined;
   const targetEnemy = c.enemies.find(e => hovered && same(e,hovered));
   const focusCell = hovered ?? c.hero, tile = terrainCell(c.terrain,focusCell);
-  const danger = c.enemies.filter(e=>!(e.jammed??0)&&effectiveIntent(c,e).some(p=>same(p,focusCell))).reduce((s,e)=>s+enemyDamage(e),0);
+  const danger = (attacks.get(cellIndex(focusCell))??[]).reduce((s,e)=>s+enemyDamage(e),0);
   const floorDanger = (c.hazards?.some(p=>same(p,focusCell)) ? c.hazardDamage??0 : 0)+(arena?.props.some(p=>same(p,focusCell))?arena.damage:0);
   return <div className={`iso-board-area ${cue?.bossEffect&&!reduced?'boss-impact':''} ${cue?.phaseChange&&!reduced?'boss-phase-change':''}`}>
     <CombatBanner cue={cue}/>
     <div className="iso-toolbar"><span><Layers3 size={15}/>{arena?.name??terrainName(c.terrain)}</span><div className="iso-zoom" aria-label="Battlefield zoom"><button aria-label="Zoom out battlefield" onClick={()=>setZoom(v=>Math.max(1,v-.25))} disabled={zoom<=1}><Minus size={14}/></button><span>{Math.round(zoom*100)}%</span><button aria-label="Zoom in battlefield" onClick={()=>setZoom(v=>Math.min(3,v+.25))} disabled={zoom>=3}><Plus size={14}/></button><button aria-label="Reset battlefield zoom" onClick={()=>setZoom(1)} disabled={zoom===1}><RotateCcw size={13}/></button></div></div>
     <div className="iso-viewport" tabIndex={0} aria-label="Battlefield view. Zoom in for larger figures; scroll to pan.">
-      <svg className={`iso-board ${busy?'iso-resolving':''} ${reduced?'iso-reduced':''}`} viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`} style={{width:`${zoom*100}%`,maxWidth:'none'}} role="group" aria-label="Isometric tactical battlefield, nine columns and six rows. Stairs connect floor heights. Select a tile to act.">
+      <svg className={`iso-board ${busy?'iso-resolving':''} ${reduced?'iso-reduced':''}`} viewBox={`${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`} style={{width:`${zoom*100}%`,maxWidth:'none','--board-zoom':zoom} as CSSProperties} role="group" aria-label="Isometric tactical battlefield, nine columns and six rows. Stairs connect floor heights. Select a tile to act.">
         <defs>
           <Bodies id={id}/>
           <linearGradient id={`${id}-wall-left`} x2="0" y2="1"><stop stopColor="#30414c"/><stop offset="1" stopColor="#0d171f"/></linearGradient>
@@ -159,15 +168,16 @@ export default function IsometricBattlefield({ run, actionMode, clockSlot='weapo
           <pattern id={`${id}-hazard`} width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 0L10 10M10 0L0 10" stroke="#ffd27b" strokeWidth="1" opacity=".5"/></pattern>
           <filter id={`${id}-shadow`} x="-30%" y="-50%" width="160%" height="200%"><feGaussianBlur stdDeviation="13"/></filter>
         </defs>
-        {cells.map(p=><polygon key={`shadow-${p.x}-${p.y}`} points={diamond(project(p,-.7),82,41)} fill="#000" opacity=".5" filter={`url(#${id}-shadow)`} aria-hidden="true"/>)}
-        {[...cells].sort((a,b)=>a.y-a.x-(b.y-b.x)||a.x-b.x).map(p => {
+        <g filter={`url(#${id}-shadow)`} opacity=".55" aria-hidden="true">{cells.map(p=><polygon key={cellIndex(p)} points={diamond(project(p,-.7),82,41)} fill="#000"/>)}</g>
+        {cells.map(p => {
           const cell = terrainCell(c.terrain,p), center = projectCell(c,p), enemy = c.enemies.find(e=>same(e,p)), player = same(c.hero,p), blocked = c.obstacles.some(o=>same(o,p));
-          const threats = c.enemies.filter(e=>!(e.jammed??0)&&effectiveIntent(c,e).some(t=>same(t,p))), threatened = hoveredEnemy===null ? threats.length>0 : threats.some(e=>e.id===hoveredEnemy);
-          const hazard = c.hazards?.some(t=>same(t,p))||(!!arena?.damage&&arena.props.some(t=>same(t,p))), movable = !busy && actionMode==='move' && c.ap>0 && !player && !!targets.find(t=>same(t.p,p))?.path.length;
+          const threats = attacks.get(cellIndex(p))??[], threatened = hoveredEnemy===null ? threats.length>0 : threats.some(e=>e.id===hoveredEnemy);
+          const hazard = c.hazards?.some(t=>same(t,p))||(!!arena?.damage&&arena.props.some(t=>same(t,p))), movable = !busy && actionMode==='move' && c.ap>0 && !player && paths.has(cellIndex(p));
           const targetable = !!enemy && actionMode!=='move' && (actionMode==='overclock'?canClock(run,clockSlot,enemy.id):canAttack(run,enemy,actionMode==='skill')), disabled = busy||blocked||(!movable&&!targetable&&!enemy);
           const hit = cue?.impacts.find(h=>h.enemyId===enemy?.id && h.enemyId!==undefined), traveling = player ? !!cue?.destination : cue?.movements.some(m=>m.enemyId===enemy?.id);
           const feature=arena?.props.some(f=>same(f,p)),charging=c.enemies.some(e=>e.charge?.phase==='windup'&&e.charge.tiles.some(t=>same(t,p)));
-          const label = `${tileLabel(p)}, ${cell.stair?'stairs':`floor ${cell.height}`}${player?`, ${hero.name}`:enemy?`, ${enemy.name}, ${enemy.hp} health`:feature?`, ${arena!.feature}${blocked?', impassable':''}`:blocked?', impassable terrain':''}${threats.length?`, incoming ${threats.reduce((s,e)=>s+enemyDamage(e),0)} attack damage`:''}${hazard?`, environmental hazard, ${(c.hazards?.some(t=>same(t,p))?c.hazardDamage??0:0)+(feature?arena!.damage:0)} damage`:''}${charging?', charged attack preparing for next round':''}${movable?', move here':targetable?', attack target':''}`;
+          const beacon=c.contract?.status==="open"&&c.contract.beacon&&same(c.contract.beacon,p);
+          const label = `${tileLabel(p)},${beacon?" dead drop beacon,":""} ${cell.stair?'stairs':`floor ${cell.height}`}${player?`, ${hero.name}`:enemy?`, ${enemy.name}, ${enemy.hp} health`:feature?`, ${arena!.feature}${blocked?', impassable':''}`:blocked?', impassable terrain':''}${threats.length?`, incoming ${threats.reduce((s,e)=>s+enemyDamage(e),0)} attack damage`:''}${hazard?`, environmental hazard, ${(c.hazards?.some(t=>same(t,p))?c.hazardDamage??0:0)+(feature?arena!.damage:0)} damage`:''}${charging?', charged attack preparing for next round':''}${movable?', move here':targetable?', attack target':''}`;
           const previewStep = preview?.findIndex(q=>same(q,p))??-1;
           return <g key={`${p.x}-${p.y}`} className={`iso-cell ${movable?'iso-can-move':''} ${targetable?'iso-can-target':''} ${threatened?'iso-threatened':''} ${player?'iso-player-cell':''}`}>
             <Ground cell={cell} chapter={run.chapter} id={id}/>{feature&&<EnvironmentProp id={`${id}-feature-${p.x}-${p.y}`} chapter={c.layout!} center={center}/>}
@@ -178,10 +188,14 @@ export default function IsometricBattlefield({ run, actionMode, clockSlot='weapo
               {threatened&&<polygon points={points(surfaceCorners(cell,.06))} fill={`url(#${id}-danger)`} className="iso-threat-overlay"/>}
               {hazard&&<polygon points={points(surfaceCorners(cell,.09))} fill={`url(#${id}-hazard)`} className="iso-hazard-overlay"/>}
               {charging&&<polygon points={points(surfaceCorners(cell,.08))} className="iso-charge-overlay"/>}{targetable&&<polygon points={points(surfaceCorners(cell,.1))} className="iso-target-overlay"/>}
+              {beacon&&<g transform={`translate(${center.x},${center.y})`} pointerEvents="none" className="drop-beacon">
+                <path d="M-40 0L0 -20 40 0 0 20Z" fill="#ffb73e40" stroke="#ffcf70" strokeWidth="3"/>
+                <path d="M0 -42L12 -30 0 -18 -12 -30Z" fill="#ffcc71" stroke="#513011" strokeWidth="2"/>
+              </g>}
               {previewStep>0&&<g className="iso-path-step"><circle cx={center.x} cy={center.y} r="11"/><text x={center.x} y={center.y+5} textAnchor="middle">{previewStep}</text></g>}
               {cell.stair&&!enemy&&!player&&previewStep<1&&<text x={center.x} y={center.y+5} textAnchor="middle" className="iso-stair-mark">↟</text>}
               {!blocked&&<text x={center.x} y={center.y+28} textAnchor="middle" className="iso-coordinate">{tileLabel(p)}{cell.stair?' ↗':cell.height>0?` · +${cell.height}`:''}</text>}
-              {blocked&&!feature&&<g transform={`translate(${center.x-49},${center.y-98})`} pointerEvents="none"><svg width="98" height="110" viewBox={`${chapter.terrain*724} 0 724 724`}><image href="/climb/assets/art/alpha-obstacles.png" width="2172" height="724"/></svg></g>}
+              {blocked&&!feature&&<g transform={`translate(${center.x-49},${center.y-98})`} pointerEvents="none"><svg width="98" height="110" viewBox={`${chapter.terrain*724} 0 724 724`}><image href="/climb/assets/art/alpha-obstacles.webp" width="2172" height="724"/></svg></g>}
               {(player||enemy)&&!traveling&&<g transform={`translate(${center.x},${center.y-3})`} className="iso-unit-group">
                 <ellipse rx={enemy?.type==='boss'?34:25} ry="10" className="iso-contact-shadow"/>
                 {player&&<path d="M-31 0 L0 15 L31 0 M-31 -4 L0 -19 L31 -4" className="iso-player-marker"/>}
@@ -207,6 +221,6 @@ export default function IsometricBattlefield({ run, actionMode, clockSlot='weapo
     <div className="iso-inspector" aria-live="polite"><span><b>{tileLabel(focusCell)}</b>{targetEnemy?.name??(arena?.props.some(p=>same(p,focusCell))?arena.feature:null)??(same(focusCell,c.hero)?hero.name:tile.stair?'Stairway':`Floor +${tile.height}`)}</span><span>{danger+floorDanger>0?<em>{danger+floorDanger} incoming damage</em>:preview&&preview.length>1?<><Footprints size={13}/>{preview.length-1} tiles · 1 AP</>:<><ArrowUpRight size={13}/>{tile.stair?'Stairs connect adjacent floors':`Elevation +${elevation(c,focusCell)}`}</>}</span></div>
     {arena&&<div className="iso-environment-note"><strong>{arena.feature}</strong><span>{arena.description}</span></div>}
     <div className="iso-legend"><span><i className="iso-key-move"/>Reachable</span><span><i className="iso-key-threat"/>Incoming attack</span>{run.chapter>1&&<span><i className="iso-key-hazard"/>{chapter.hazard}</span>}<span><ArrowUpRight size={13}/>Stairs</span></div>
-    <p className="iso-instructions">Amber paths preview enemy movement; violet tiles are charging for next round. Follow stairs to change floors. Melee needs a connected edge; ranged attacks cross elevations. Zoom in to inspect terrain; the full battlefield fits at 100%.</p>
+    <details className="board-guide"><summary>Movement and attack guide</summary><p className="iso-instructions">Amber paths show enemy movement. Violet tiles mark attacks charging for next round. Follow stairs to change floors. Melee needs a connected edge. Ranged attacks cross elevations. Zoom in to inspect terrain or reset to fit the board.</p></details>
   </div>;
 }

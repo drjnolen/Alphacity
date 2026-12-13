@@ -22,10 +22,36 @@ Direct player attacks, all damaging signature hits, and enemy hits have a 2% cha
 
 ## Assets
 
-All game art is local to game/public/art and built beneath /climb/assets/art. Bosses and elite types use seventeen individually isolated PNGs with measured SVG framing. No Sites URL, authentication bypass, or image-generation service is needed at runtime.
+All game art is local to game/public/art and built beneath /climb/assets/art. Browser rendering uses high-quality WebP copies at the original dimensions, including seventeen individually isolated commander images with measured SVG framing. Original PNGs remain available for cached older clients and future exports. No Sites URL, authentication bypass, or image-generation service is needed at runtime.
+
+## District generation and objectives
+
+A new climb gets a random 32-bit route seed, shown in base 36 on wide screens. The seed follows the climb through all nine districts. The 45 named combat templates retain their district landmarks and path choices. Each fight varies the footprint, elevation where compatible, cover, enemy formation and optional objective. The opening approach keeps a protected movement lane. Existing campaigns without a seed continue with fixed rooms until the next launch.
+
+Select an accessible fight on the route map to scout its floor plan, opposition and bonus. The preview uses the same encounter logic and seed as travel. In combat the forecast resolves the end of the turn on a copy of the run using noncritical hits. The tile inspector shows incoming damage before protection.
+
+| Optional objective | Condition | Extra reward on victory |
+| --- | --- | --- |
+| Dead drop | Land on the gold beacon by round 3, including with Ghost Step | 1 supply |
+| Blackout | Win by the end of round 5 | 45 credits |
+| Clean escape | Win without taking health damage | 60 credits |
+
+The bonus pays once after a win, at the displayed flat rate. Missing an objective never blocks advancement or changes leaderboard scoring.
 
 ## Expedition builds
 
-Each class now has two four-node doctrine branches. Bosses grant insight and offer calibration, active, or passive overclock choices. Use Expedition doctrine to learn talents and equip up to three gear abilities alongside the signature. All choices reset at the end of the climb. See [EXPEDITION-BUILDS.md](./EXPEDITION-BUILDS.md) for mechanics, limits, and validation.
+Each class has two four-node doctrine branches and two mutually exclusive hybrid skills. Bosses grant insight and offer calibration, active, or passive overclock choices. Use Expedition doctrine to learn talents and equip up to three gear abilities alongside the signature. All choices reset at the end of the climb. See [EXPEDITION-BUILDS.md](./EXPEDITION-BUILDS.md) for mechanics, limits, and validation.
 
 Campaigns now restart in district 1 with all operatives at level 1 after death, manual ending, or final completion. Only minted equipment survives, alongside the standard starter kit. Use **End campaign** during play or beside **Resume operation** in the safehouse; confirmation explains the reset. Active legacy saves continue until their campaign ends. See [EXPEDITION-BUILDS.md](./EXPEDITION-BUILDS.md) for the full persistence rules.
+
+## Loading performance
+
+The 33 original art assets take 10,911,798 bytes as full-resolution WebP files, down from 59,870,166 bytes. The nine new district paintings load individually. A separate thumbnail atlas covers the district selector, and the operative switcher and gear strip use small images.
+
+In a desktop Chrome check at 1440 pixels wide, the default Nyx operation screen requested six unique art files totaling 784,104 bytes, including the entrance painting. The original seven PNG files totaled 15,938,388 bytes. These figures measure image payloads. Actual startup time also depends on network speed, wallet prompts, caching and RPC latency.
+
+Full-size exports of the original PNGs use quality 90, preserve image dimensions and exact alpha channels, and keep existing sprite crop coordinates. Regenerate with `python climb/scripts/optimize-art.py` using Pillow with WebP support. The checked-in manifest records sizes, dimensions and hashes; CI needs no image encoder.
+
+The entrance uses its own small stylesheet. Wallet scripts defer execution until HTML is parsed. Once holdings qualify, game JavaScript and CSS download together while a fresh session completes its ownership prompt. Mounting still waits for ownership verification and the final holdings check; cached eligible sessions still reuse the existing site verification. Failed stylesheet loads time out with a retryable message. Liquid and paginated staking reads run concurrently, still requiring both to succeed.
+
+The access threshold and save version are unchanged. Validation covers asset identity/dimensions, loader readiness and retry, cached-session entry, disconnect races, fresh-session authorization, stake pagination, original art framing, terrain movement and critical damage.

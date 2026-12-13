@@ -50,31 +50,44 @@ export function connected(c: {terrain?:TerrainId;layout?:number;arena?:DistrictA
 
 /** One shared pathfinder for rules, previews, and animated travel. */
 export function route(c: Combat, from: Position, to: Position, max = BOARD_SIZE, actor: 'hero' | 'enemy' = 'hero'): Position[] {
-  if (!hasTile(c,from) || !hasTile(c,to)) return [];
-  const blocked = (p: Position) => c.obstacles.some(o => equal(o, p)) || c.enemies.some(e => e.hp > 0 && equal(e, p) && !(actor === 'enemy' && equal(e, from)));
-  if (blocked(to)) return [];
-  const queue: Position[][] = [[{ x: from.x, y: from.y }]], seen = new Set([`${from.x},${from.y}`]);
-  for (let i = 0; i < queue.length; i++) {
-    const path = queue[i], p = path[path.length - 1];
-    if (equal(p, to)) return path;
-    if (path.length - 1 >= max) continue;
-    const transit=combatArena(c)?.transit ? combatArena(c)!.props : [];
-    const exits=transit.some(t=>equal(t,p)) ? transit.filter(t=>!equal(t,p)) : [];
-    for (const q of [...neighbors(p),...exits]) {
-      const key = `${q.x},${q.y}`;
-      if (seen.has(key) || (!connected(c, p, q) && !exits.some(t=>equal(t,q))) || blocked(q)) continue;
-      seen.add(key); queue.push([...path, q]);
+  return pathsFrom(c,from,max,actor,to).get(cellIndex(to))??[];
+}
+
+export const cellIndex=(p:Position)=>p.x+p.y*BOARD_COLUMNS;
+
+// A single search serves every movement preview. One-off callers stop at the target.
+export function pathsFrom(c:Combat,from:Position,max:number,actor:'hero'|'enemy'='hero',to?:Position){
+  const paths=new Map<number,Position[]>();
+  if(!hasTile(c,from)||(to&&!hasTile(c,to)))return paths;
+  const blocked=new Set(c.obstacles.map(cellIndex));
+  for(const e of c.enemies)if(e.hp>0&&!(actor==='enemy'&&equal(e,from)))blocked.add(cellIndex(e));
+  if(to&&blocked.has(cellIndex(to)))return paths;
+  const arena=combatArena(c),transit=arena?.transit?arena.props:[];
+  const queue=[{x:from.x,y:from.y}];
+  paths.set(cellIndex(from),[queue[0]]);
+  for(let i=0;i<queue.length;i++){
+    const p=queue[i],path=paths.get(cellIndex(p))!;
+    if(path.length>max)break;
+    const exits=transit.some(t=>equal(t,p))?transit:[];
+    for(const q of [...neighbors(p),...exits]){
+      const k=cellIndex(q);
+      if(paths.has(k)||blocked.has(k)||(!exits.includes(q)&&!connected(c,p,q)))continue;
+      paths.set(k,[...path,q]);
+      if(to&&equal(q,to))return paths;
+      queue.push(q);
     }
   }
-  return [];
+  return paths;
 }
 
 export function terrainObstacles(id: TerrainId, proposed: Position[], layout?:number, occupied:Position[]=[],arena?:DistrictArena): Position[] {
   // A prop must not seal a landing or leave a disconnected pocket of floor.
   const placed: Position[] = [];
   const spawns = occupied.length?occupied:[{x:0,y:2},{x:4,y:1},{x:8,y:5},{x:6,y:0},{x:8,y:1}];
-  for (const p of [...proposed,{x:1,y:0},{x:0,y:0},{x:1,y:3},{x:3,y:2},{x:4,y:3}]) {
-    if (placed.length === proposed.length) break;
+  const candidates = [...proposed,{x:1,y:0},{x:0,y:0},{x:1,y:3},{x:3,y:2},{x:4,y:3}];
+  // Search the entire floor only if even the fallback sites could not fit a prop.
+  for (const [index,p] of [...candidates,...CELLS].entries()) {
+    if (placed.length === proposed.length || (index>=candidates.length && placed.length)) break;
     if (!hasTile({layout,arena},p) || terrainCell(id,p).stair || spawns.some(s=>equal(s,p)) || placed.some(o=>equal(o,p))) continue;
     const blocked = [...placed,p], open = boardCells({layout,arena}).filter(q=>!blocked.some(o=>equal(o,q)));
     const queue = [open[0]], seen = new Set([`${open[0].x},${open[0].y}`]);

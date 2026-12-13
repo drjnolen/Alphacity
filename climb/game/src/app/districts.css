@@ -1,0 +1,296 @@
+/* Full-bleed district paintings sit behind the playable layer. */
+.game-app .world-panel .world-art {
+  background:var(--district-art) 50% center / cover no-repeat;
+  transform:none;
+  filter:none;
+}
+.game-app .world-panel.mode-camp .world-vignette {
+  background:linear-gradient(135deg,#040b17ed,transparent 52%),linear-gradient(0deg,#040b17d9,transparent 32%);
+}
+.game-app .mode-camp .world-heading{max-width:min(540px,70%);left:5%;top:6%}
+.game-app .mode-camp .world-heading h2{max-width:none;font-size:clamp(36px,4vw,70px);letter-spacing:-.045em;line-height:1.04;margin:15px 0}
+.game-app .mode-camp .world-heading p{max-width:390px;text-shadow:0 1px 6px #020812;color:#e4edf8}
+.game-app .mode-camp .departure-card{width:min(370px,49%);bottom:5%;right:4%;padding:24px;border-radius:12px;background:linear-gradient(130deg,#132335f5,#07101fee);border:1px solid #9ecded54}
+.game-app .mode-camp .departure-card h3{font-size:26px;letter-spacing:-.03em;margin:9px 0}
+.game-app .mode-camp .departure-card .primary-button{min-height:46px;width:100%;justify-content:center}
+.game-app .mode-camp .safe-note,.game-app .mode-camp .map-footer{display:none}
+.game-app .mode-map .world-heading{max-width:94%}
+.game-app .mode-map .world-heading h2{max-width:none}
+.game-app .mode-map .world-heading p{display:none}
+.game-app .world-panel.mode-map .world-vignette{background:linear-gradient(#040c18cd,#0512265e 35%,#09152399 67%,#060f1df7)}
+.game-app .mode-map .route-map{top:100px;bottom:294px;left:1%;right:4%}
+.game-app .mode-map .map-footer{display:none}
+.game-app .mode-map .destination-card{left:4%;right:4%;bottom:3%;width:auto;display:grid;grid-template-columns:1fr 1fr;column-gap:28px;align-items:center;border-radius:12px;background:#081321ea;padding:18px 22px}
+.game-app .destination-card h3,.game-app .destination-card>p,.game-app .destination-card .equipment-benefit{grid-column:1;margin:5px 0}
+.game-app .destination-card .destination-bottom{grid-column:2;grid-row:4;gap:8px;margin:10px 0 0}
+.game-app .destination-card .destination-bottom button{min-width:0}
+.game-app .destination-card .destination-bottom>span{flex-wrap:wrap}
+.route-scout{grid-column:2;grid-row:1/4;display:flex;gap:12px;align-items:center}
+.route-scout svg{flex:0 0 30%;min-width:0}
+.route-scout div{display:grid;gap:3px;color:#abc0d2;font-size:12px;line-height:1.45}
+.route-scout b{color:#e1eff8}
+.route-scout small{color:#efcd86;font-size:11px}
+.map-code{font:11px monospace;color:#9db5cc;letter-spacing:.07em;text-transform:uppercase}
+.game-app .mode-combat .world-art{opacity:.16}
+.iso-board{background:radial-gradient(ellipse at center,#07132199,transparent 75%)}
+.field-contract,.turn-forecast{display:flex;gap:9px;align-items:center;flex-wrap:wrap;font-size:12px;background:#0b1724cf;border:1px solid #d2ae6944;border-radius:7px;padding:11px 14px;color:#e6c88c;margin:0 0 12px}
+.field-contract>span{color:#d7e4ed}
+.field-contract strong{margin-left:auto}
+.field-contract.secured{color:#9eeed3;border-color:#9eeed366}
+.field-contract.failed{color:#a5b6c7;border-color:#71809366}
+.field-contract.failed strong{text-decoration:line-through}
+.turn-forecast{color:#a0decc;margin:0;border-color:#a0decc55;gap:5px;padding:10px}
+.turn-forecast.exposed{color:#ffad9d;border-color:#f37e6b70;background:#311d25db}
+.turn-forecast b{margin-left:auto}
+.turn-forecast small{width:100%;color:#a6b7c9}
+.drop-beacon{filter:drop-shadow(0 0 6px #ffbe4399)}
+.hybrid-panel{margin:16px 0 24px;border-top:1px solid #ffffff21;padding-top:15px}
+.hybrid-panel h3{display:flex;align-items:center;gap:9px;font-size:17px;margin-bottom:12px}
+.hybrid-panel h3 small{margin-left:auto;font-size:11px;color:var(--build-color)}
+.hybrid-panel>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.hybrid-panel button{display:flex;flex-direction:column;align-items:flex-start;gap:7px;border:1px solid var(--build-color);border-radius:9px;padding:16px;background:linear-gradient(125deg,#24344b66,#0c1926);text-align:left}
+.hybrid-panel button strong{font-size:15px;color:#eef6ff}
+.hybrid-panel button span{font-size:12px;line-height:1.55;color:#b9ccdc;flex:1}
+.hybrid-panel button small{color:var(--build-color);font-size:11px}
+.hybrid-panel button:disabled{opacity:1;border-color:#45596d}
+.hybrid-panel button.owned,.hybrid-panel button:enabled:hover{border-color:var(--build-color);background:color-mix(in srgb,var(--build-color) 10%,#101c29)}
+@media(max-width:1180px){.map-code{display:none}.game-app .mode-map .destination-card{column-gap:16px;padding:14px}.game-app .destination-card .destination-bottom>span small{display:none}}
+@media(max-width:960px){
+ .game-app .mode-map .destination-card{display:block}
+ .game-app .mode-map .route-map{bottom:355px;top:130px}
+ .game-app .mode-map .world-heading h2{font-size:25px}
+ .game-app .mode-map .world-heading{left:5%}
+ .route-scout{margin-top:8px}.route-scout svg{max-width:85px}
+ .game-app .mode-camp .departure-card{width:90%;left:5%;right:auto;bottom:4%;padding:18px}
+ .game-app .mode-camp .world-heading{max-width:90%}
+ .game-app .mode-camp .world-heading h2{font-size:35px}
+ .game-app .world-panel.mode-camp .world-art{background-position:26% center}
+ .game-app .world-panel.mode-map{min-height:845px}
+}
+@media(max-width:740px){
+ .game-app .mode-camp .world-heading{top:4%}
+ .game-app .mode-camp .world-heading p{font-size:13px}
+ .game-app .world-panel.mode-camp{min-height:760px}
+ .game-app .mode-map .route-map{top:128px;bottom:362px;right:6%;left:2%}
+ .game-app .mode-map .map-node .node-label{max-width:75px;font-size:10px;line-height:1.3}
+ .hybrid-panel>div{grid-template-columns:1fr}
+ .hybrid-panel button{padding:12px}
+ .field-contract{display:grid;grid-template-columns:auto 1fr auto;gap:6px}
+ .field-contract span{grid-column:1/-1;grid-row:2}
+ .turn-forecast{font-size:10px;padding:6px}
+ .turn-forecast b{margin-left:0}
+ .game-app .world-panel.mode-combat .battle-layout{padding:12px 8px}
+}
+@media(prefers-reduced-motion:reduce){.game-app .motes{display:none}.game-app .world-panel .world-art{transition:none}}
+.game-app .hero-switcher button .portrait,.game-app .mastery-hero>.portrait{
+ background-image:url('/climb/assets/art/districts/portraits.webp');
+ background-size:400% 100%;
+ background-position:var(--portrait-x,0%) center;
+}
+.portrait-1{--portrait-x:33.3333%}
+.portrait-2{--portrait-x:66.6667%}
+.portrait-3{--portrait-x:100%}
+.game-app .expedition-tab>.campaign-selector{margin:0 0 18px}
+.game-app .expedition-top{padding-block:14px}
+.game-app .world-panel.mode-combat .battle-message{min-height:0;padding:10px 0;display:flex;align-items:baseline;gap:12px}
+.game-app .battle-message>span{flex-shrink:0}
+.game-app .battle-message p{margin:0}
+.game-app .iso-environment-note{padding:7px 12px;flex-direction:row;align-items:baseline;gap:10px}
+.game-app .iso-environment-note strong{flex-shrink:0}
+.board-guide{color:#91b2cd;font-size:12px;text-align:center;margin-top:7px}
+.board-guide summary{cursor:pointer;list-style-position:inside}
+.board-guide summary:hover{color:#fff}
+.game-app .mode-combat .action-dock{padding-top:10px;margin-top:10px}
+.game-app .mode-combat .battle-layout{padding:16px 20px}
+.game-app .mode-combat .iso-viewport{background:linear-gradient(#08131e80,#07111acc),var(--district-art) center/cover}
+@media(min-width:741px){
+ .game-app .expedition-layout:has(:is(.mode-camp,.mode-map)) .operative-panel{min-height:0}
+ .game-app .operative-panel .equipped-items{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:0 10px;gap:4px}
+ .game-app .operative-panel .equipped-item{padding:2px;min-height:0;aspect-ratio:1;display:grid;grid-template-columns:1fr;overflow:hidden}
+ .game-app .operative-panel .equipped-item .item-art{width:100%;min-width:0;height:100%}
+ .game-app .operative-panel .equipped-item>:not(.item-art){display:none}
+ .game-app .operative-panel .supplies{padding-block:9px;margin-top:10px}
+ .game-app .operative-panel .trait{padding-block:10px}
+ .game-app .operative-panel .hero-art{height:clamp(150px,20vh,223px)}
+ .game-app .operative-panel .hero-art-copy{bottom:8px}
+ .game-app .operative-panel .hero-art-copy h2{margin-block:0}
+ .game-app .operative-panel .panel-eyebrow{padding-block:8px}
+ .game-app .world-panel.mode-camp{min-height:clamp(550px,calc(100svh - 292px),850px)}
+ .game-app .mode-camp .world-art{background-position:28% center}
+ .game-app .world-panel.mode-map{min-height:clamp(690px,calc(100svh - 255px),950px)}
+ .game-app .mode-map .route-map{top:90px;bottom:260px}
+ .game-app .world-panel.mode-map .world-heading{top:4%}
+ .game-app .mode-map .destination-card{padding-block:14px}
+ .game-app .mode-map .destination-bottom{padding-top:8px}
+ .game-app .mode-map .destination-card:not(:has(.route-scout)){display:block}
+ .game-app .mode-map .destination-card:not(:has(.route-scout)) .destination-bottom{display:flex;justify-content:space-between}
+}
+@media(min-width:741px) and (max-width:1080px){
+ .game-app .mode-map .destination-card{display:block}
+ .game-app .world-panel.mode-map{min-height:820px}
+ .game-app .mode-map .route-map{top:100px;bottom:364px}
+ .game-app .mode-map .map-node .node-label{max-width:84px;font-size:11px}
+}
+@media(max-width:740px){
+ .game-app .expedition-tab .expedition-top{padding-block:9px}
+ .game-app .expedition-top h1{font-size:19px;line-height:1.3}
+ .game-app .hero-art-copy h2{margin:0;font-size:18px;line-height:1.15}
+ .game-app .world-panel.mode-camp{min-height:640px}
+ .game-app .operative-panel .end-campaign-button{margin:0;min-height:36px}
+ .game-app .world-panel.mode-combat .battle-layout{padding:10px 8px}
+ .game-app .world-panel.mode-combat .battle-message{display:block;font-size:12px}
+ .game-app .world-panel.mode-combat .battle-main{grid-template-columns:minmax(0,1fr);gap:10px}
+ .game-app .world-panel.mode-combat .enemy-roster{display:flex;overflow-x:auto;scroll-snap-type:x proximity;position:static;padding:4px 0 8px;gap:7px;align-items:stretch}
+ .game-app .world-panel.mode-combat .enemy-card{flex:0 0 46%;min-width:136px;scroll-snap-align:start;line-height:1.3}
+ .game-app .world-panel.mode-combat .enemy-roster>.small-label{display:none}
+ .game-app .world-panel.mode-combat .enemy-card .intent{padding-top:5px;margin-top:4px}
+ .game-app .world-panel.mode-combat .iso-environment-note{display:block}
+ .game-app .iso-environment-note strong{display:block}
+ .game-app .mode-combat .iso-board-area{min-width:0}
+ .game-app .world-panel.mode-combat .turn-forecast{padding:8px;font-size:12px}
+ .game-app .world-panel.mode-combat .enemy-roster .tactical-tip{display:none}
+ .game-app .world-panel.mode-combat .action-dock{margin-top:0}
+ .game-app .mode-map .node-label{white-space:normal}
+ .game-app .mode-map .map-node .node-label{max-width:min(19vw,72px)}
+}
+.battle-intel{display:flex;align-items:stretch;gap:12px;margin-bottom:10px;flex-wrap:wrap}
+.battle-intel .field-contract,.battle-intel .turn-forecast{margin:0;flex:1 1 auto}
+.battle-intel .field-contract{flex-grow:4}
+.battle-intel .turn-forecast small{margin-left:auto}
+@media(max-width:740px){
+ .battle-intel{gap:6px}
+ .game-app .world-panel.mode-combat .enemy-roster>.small-label{display:block;writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;align-self:center;flex-shrink:0}
+}
+.game-app .operative-panel .equipped-item .item-art{background-image:url('/climb/assets/art/districts/alpha-equipment.webp')}
+.game-app .gear-action-bar[hidden],.game-app .build-combat-status:empty{display:none}
+.game-app .world-panel.mode-combat{overflow:clip}
+.game-app .iso-board-area{position:relative}
+.game-app .iso-board-area .combat-banner{position:absolute;z-index:5;inset:46px auto auto 0;pointer-events:none;background:linear-gradient(90deg,#081426f7,#081426dc 70%,transparent);width:100%}
+.game-app .iso-board-area .combat-banner:not(.is-active){display:none}
+.game-app .world-panel.mode-combat .enemy-roster{position:static}
+.game-app .world-panel.mode-combat .enemy-card{padding:10px}
+.game-app .world-panel.mode-combat .enemy-card .intent{margin-top:6px;padding-top:6px}
+.game-app .mode-combat .iso-legend{margin:7px 0}
+.game-app .mode-combat .turn-forecast{gap:7px}
+.game-app .battle-topline .live-health{margin-left:auto;margin-right:14px;font-size:13px;color:#b4e5d3;display:flex;align-items:center;gap:6px}
+.game-app .mode-combat .battle-layout .action-dock{position:sticky;bottom:0;z-index:6;background:#0c1622;box-shadow:0 -8px 16px #070e197a;padding-block:8px}
+.game-app .mode-combat .enemy-roster>.small-label{color:#a6c5d9}
+.game-app .mode-combat .battle-layout .enemy-card .intent{font-size:12px}
+.game-app .mode-combat .action-dock .end-turn:enabled{background:#80cfe1;color:#091825;font-weight:600}
+.game-app .mode-combat .action-dock .end-turn:enabled:hover{background:#c4f4ff}
+.hollow-dialog .hybrid-panel button:disabled{opacity:1}
+.hollow-dialog .hybrid-panel button:disabled small{color:#c2b6a7}
+.hollow-dialog .hybrid-panel button.owned:disabled small{color:var(--build-color)}
+@media(max-width:740px){
+ .game-app .mode-combat .battle-topline .small-label{font-size:10px;letter-spacing:.02em}
+ .game-app .battle-topline .live-health{margin-right:6px;font-size:11px}
+ .game-app .mode-combat .round-chip{padding:5px;font-size:10px}
+ .game-app .mode-combat .battle-layout .action-dock{gap:5px;padding:5px 0}
+ .game-app .mode-combat .action-dock .ability-buttons button{padding:5px 1px;min-height:55px}
+ .game-app .mode-combat .action-dock .ability-buttons button svg{width:17px;height:17px}
+ .game-app .mode-combat .action-dock .end-turn{min-height:35px}
+ .game-app .mode-combat .battle-intel .turn-forecast{display:flex;flex-wrap:wrap}
+ .game-app .mode-combat .turn-forecast small{margin-left:auto}
+ .game-app .mode-combat .iso-legend{gap:9px;font-size:10px}
+ .game-app .mode-combat .iso-inspector{font-size:11px;min-height:32px}
+ .game-app .mode-combat .iso-environment-note{font-size:11px;padding:5px 9px}
+ .game-app .mode-combat .iso-environment-note strong{font-size:12px}
+ .game-app .mode-combat .battle-message>span{display:none}
+ .game-app .mode-combat .battle-message p{font-size:12px;line-height:1.35}
+ .game-app .mode-combat .battle-main{margin-top:0}
+ .game-app .mode-combat .battle-layout .enemy-roster{max-width:100%}
+ .game-app .mode-combat .action-dock .ability-buttons small{font-size:9px}
+ .game-app .mode-combat .battle-main .enemy-roster>.small-label{display:block}
+ .game-app .mode-combat .battle-layout .enemy-card .intent{font-size:11px}
+ .game-app .operative-panel .build-button{margin:4px 0}
+ .game-app .operative-panel .hero-art-copy{top:-4px}
+ .game-app .operative-panel .health{padding-top:4px}
+}
+@media(min-width:741px) and (max-height:850px){
+ .game-app .topbar{height:60px}
+ .game-app .operative-panel .hero-art{height:140px}
+ .game-app .operative-panel .trait p{font-size:12px;line-height:1.4}
+ .game-app .operative-panel .build-button{margin:4px 0;padding:9px}
+ .game-app .expedition-top{padding-block:8px}
+ .game-app .mode-camp .departure-card{padding:18px}
+}
+/* Give the battlefield the full tablet width while keeping the roster on its right. */
+@media(min-width:741px) and (max-width:960px){
+ .game-app .topbar .leaderboard-menu-button span{display:none}
+ .game-app .wordmark{white-space:nowrap}
+ .game-app .expedition-layout:has(.mode-combat){display:flex;flex-direction:column}
+ .game-app .expedition-layout:has(.mode-combat) .operative-panel{display:flex;width:100%;min-height:0;gap:12px;align-items:center;padding:6px 10px}
+ .game-app .expedition-layout:has(.mode-combat) .operative-panel>:is(.panel-eyebrow,.trait,.hero-switcher,.equipped-items,.equipment-heading,.hero-art){display:none}
+ .game-app .expedition-layout:has(.mode-combat) .operative-panel>:is(.build-button,.health,.supplies,.end-campaign-button){margin:0;padding:8px;flex:1;width:auto}
+ .game-app .expedition-layout:has(.mode-combat) .operative-panel .supplies{min-width:180px}
+ .game-app .expedition-layout:has(.mode-combat) .operative-panel .build-button small{display:none}
+ .game-app .mode-map .map-node .node-label{max-width:67px!important;line-height:1.15}
+ .game-app .mode-map .map-node .node-sub{display:none}
+ .game-app .mode-map .route-map{left:1%;right:3%}
+ .game-app .mode-camp .world-heading h2{font-size:32px}
+}
+.game-app .mode-map .boss-node .node-sub{top:auto;bottom:calc(100% + 5px)}
+.game-app .operative-panel .equipped-items .equipped-item>svg.item-art{display:block}
+.game-app .operative-panel .equipped-items .equipped-item .item-art{aspect-ratio:1}
+.game-app .mode-camp:has(.ranked-start-error){min-height:820px}
+.game-app .mode-map .route-lines path{stroke-width:1.5px;stroke-dasharray:3 5;stroke:#cbe7ff70}
+.game-app .mode-map .route-lines path.available{stroke-width:2px;stroke-dasharray:none;stroke:#ade8fc;opacity:.9}
+.game-app .mode-map .route-lines path.completed{stroke:#91f1d4;stroke-dasharray:none}
+.game-app .mode-map .route-scout{margin-bottom:4px}
+.game-app .world-panel{scroll-margin-top:82px}
+@media(max-width:740px){
+ .game-app .mode-map .map-node .node-label{max-width:min(17vw,72px)!important;overflow-wrap:anywhere;padding-inline:3px}
+ .game-app .world-panel.mode-map{min-height:904px}
+ .game-app .mode-map .route-map{bottom:418px}
+ .game-app .mode-map .world-heading h2{font-size:22px}
+ .game-app .mode-map .destination-card{bottom:16px}
+ .game-app .mode-map .destination-card p{font-size:13px;line-height:1.4}
+ .game-app .mode-camp .world-heading h2{font-size:30px;margin:10px 0}
+ .game-app .world-panel.mode-camp{min-height:614px}
+ .game-app .world-panel.mode-camp:has(.ranked-start-error){min-height:820px}
+ .game-app .world-panel.mode-camp .world-art{background-position:22% 0;background-size:auto 87%}
+ .game-app .mode-camp .departure-card{padding:14px;bottom:16px}
+ .game-app .mode-camp .departure-card p{line-height:1.4}
+ .game-app .mode-combat .battle-intel .turn-forecast{display:grid;grid-template-columns:auto 1fr auto auto;gap:5px}
+ .game-app .mode-combat .turn-forecast small{grid-column:4}
+ .game-app .mode-combat .turn-forecast b{font-size:11px}
+ .game-app .mode-combat .battle-layout .enemy-roster{scroll-padding-left:22px}
+}
+@media(max-width:365px){
+ .game-app .mode-combat .battle-intel .turn-forecast{grid-template-columns:auto 1fr auto}
+ .game-app .mode-combat .turn-forecast small{grid-column:2/-1;margin-left:0}
+ .game-app .world-panel.mode-camp{min-height:675px}
+}
+.game-app .mode-combat .battle-layout .selected-action{margin-top:8px}
+.game-app .world-panel.mode-combat{min-height:0}
+@media(max-width:960px){
+ .game-app .mode-map .map-node:is([data-node=threshold],[data-node=archive]) .node-label{top:auto;bottom:calc(100% + 5px)}
+}
+@media(max-width:390px){
+ .game-app .topbar .main-tabs{gap:5px!important}
+ .game-app .topbar .main-tabs [data-slot=tabs-trigger]{padding-inline:2px;gap:3px}
+ .game-app .topbar .main-tabs svg{display:none}
+}
+/* Keep large reinforcements from stretching the space under the board. */
+@media(min-width:741px){
+ .game-app .mode-combat .iso-board{max-height:calc(clamp(355px,100svh - 384px,780px) * var(--board-zoom,1))}
+ .game-app .mode-combat:has(.boss-protocol) .iso-board{max-height:calc(clamp(340px,100svh - 470px,730px) * var(--board-zoom,1))}
+ .game-app .world-panel.mode-combat .enemy-roster{max-height:clamp(466px,calc(100svh - 295px),830px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#617d92 #0d1723;padding-right:5px;scroll-padding:32px}
+ .game-app .world-panel.mode-combat .enemy-roster>.small-label{position:sticky;top:0;z-index:1;background:#0b1623;padding:6px 0}
+}
+.game-app .mode-combat .boss-protocol{padding:10px 14px;align-items:baseline;gap:8px}
+.game-app .mode-combat .boss-protocol>div{flex:1}
+.game-app .mode-combat .boss-protocol h3{display:inline;font-size:16px;margin-right:10px}
+.game-app .mode-combat .boss-protocol p{display:inline;font-size:13px}
+.game-app .mode-combat .boss-protocol small{display:block}
+.game-app .mode-combat .boss-phase{padding:4px 6px;font-size:11px}
+@media(max-width:740px){
+ .game-app .mode-combat .boss-protocol{position:relative;flex-direction:row;padding:8px;margin-bottom:8px}
+ .game-app .mode-combat .boss-protocol small{font-size:10px;padding-right:66px;min-height:23px}
+ .game-app .mode-combat .boss-protocol .boss-phase{position:absolute;right:6px;top:5px;font-size:10px}
+ .game-app .mode-combat .boss-protocol h3{font-size:13px}
+ .game-app .mode-combat .boss-protocol p{font-size:11px;line-height:1.3}
+ .game-app .mode-combat .boss-protocol>div{line-height:1.35}
+ .game-app .mode-combat .battle-layout:has(.boss-protocol) .battle-message{padding-block:6px}
+ .game-app .world-panel.mode-combat .enemy-roster .enemy-card{align-self:flex-start;scroll-margin-bottom:150px}
+}

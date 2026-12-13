@@ -1,3 +1,5 @@
+/* Standalone gate shell: game styles load only after eligible access begins. */
+body{margin:0;color:#e5e7eb;font-family:Inter,ui-sans-serif,system-ui,sans-serif;line-height:1.5}.climb-site-header *,.climb-access-panel{box-sizing:border-box}button{font:inherit}button:disabled{cursor:not-allowed;opacity:.5}
 [hidden]{display:none!important}.climb-site-header{display:flex;align-items:center;gap:24px;padding:16px 28px;border-bottom:1px solid #344659;background:#0b1420}.climb-site-header>a{color:#dff4ff;text-decoration:none;font-weight:800;letter-spacing:.12em}.climb-site-header>span{margin-left:auto;color:#adc5d9;font-size:13px}.climb-site-header button,#verify-access{padding:12px 18px;border:1px solid #8acfe0;border-radius:5px;background:#9edce8;color:#09202b;font-weight:700;min-height:44px}.climb-access-panel{max-width:640px;margin:9vh auto;padding:36px;border:1px solid #536a80;border-radius:12px;background:linear-gradient(140deg,#152738,#0c1522);box-shadow:0 30px 90px #0006}.climb-eyebrow{color:#8edbea;letter-spacing:.12em;font-size:12px}.climb-access-panel h1{font-size:clamp(36px,7vw,56px);font-weight:700;margin:20px 0}.climb-access-panel p{font-size:16px;line-height:1.65;margin:16px 0;color:#b8cedf}.climb-access-panel strong{color:#e5f7ff}.climb-access-panel dl{display:flex;gap:40px;padding:20px 0}.climb-access-panel dt{font-size:13px;color:#96adc3}.climb-access-panel dd{font-size:25px;margin:8px 0;color:#e4c98f}.climb-access-panel a{color:#9fe2f1}.climb-access-panel .climb-access-note{font-size:13px}.climb-site-header .ac-wallet-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#286c59;margin-right:9px}@media(max-width:650px){.climb-site-header{padding:14px;gap:12px;flex-wrap:wrap}.climb-site-header>span{display:none}.climb-site-header button{margin-left:auto}.climb-access-panel{margin:30px 12px;padding:24px}}
 
 /* Match the Tools navigation without loading global utility CSS into the game. */
@@ -11,3 +13,29 @@ body{background:#111827}.climb-site-header{display:block;position:sticky;top:0;z
 .climb-site-header a:focus-visible,.climb-site-header button:focus-visible,#verify-access:focus-visible{outline:2px solid #60a5fa;outline-offset:4px}
 @media(max-width:1023px){.climb-nav-links .desktop-link{display:none}.climb-nav-links{gap:16px}.climb-site-header nav{padding:0 24px}}
 @media(max-width:639px){.climb-nav-links .buy-link{display:none}.climb-site-header nav{padding:0 16px}.climb-site-header .climb-brand{font-size:24px}.climb-site-header #connect-wallet{padding:10px 12px;font-size:12px}.climb-site-header #connect-wallet svg{display:none}}
+/* The access screen and first district share one cached painting. */
+#climb-gate {
+  min-height:calc(100svh - 73px);
+  max-width:none;
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  margin:0;
+  padding:clamp(28px,5vw,85px);
+  background:linear-gradient(90deg,#08122111 35%,#081221cc),url('/climb/assets/art/districts/1.webp') 32% center/cover;
+  border:0;
+  border-radius:0;
+}
+.access-dossier{box-sizing:border-box;width:min(100%,480px);padding:clamp(22px,3vw,44px);background:linear-gradient(145deg,#101e30f7,#080f1dea);border-radius:18px;border:1px solid #92c9ea47;box-shadow:0 24px 100px #0008}
+.access-dossier h1{letter-spacing:-.05em;line-height:1.05;font-size:clamp(36px,4vw,50px);color:#f4f7fb;margin:14px 0}
+.access-dossier #membership-status{margin:0 0 12px;font-size:12px}
+.access-dossier .climb-eyebrow{font-weight:600;font-size:11px;color:#9ad6f4}
+.access-dossier dl{gap:10px;padding:15px 0;border-block:1px solid #8ebbe229;margin:18px 0}
+.access-dossier dl div{min-width:0;flex:1}
+.access-dossier dd{font-size:clamp(16px,1.5vw,22px);overflow-wrap:anywhere}
+.access-dossier #verify-access{width:100%}
+.access-dossier a{font-size:13px}
+@media(max-width:680px){
+ #climb-gate{padding:192px 14px 18px;align-items:flex-end;background:linear-gradient(transparent 110px,#081221 320px),url('/climb/assets/art/districts/1.webp') 8% top/auto 308px no-repeat}
+ .access-dossier{width:100%}
+}
