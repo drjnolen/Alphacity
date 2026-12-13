@@ -11,7 +11,7 @@ export type CombatCue = {
   title: string; subtitle: string; tone: string; duration: number;
   source: Position; target: Position; destination?: Position; path?: Position[];
   impacts: { position: Position; text: string; tone: string; delay: number; killed?: boolean; enemyId?: number }[];
-  attacks: { source: Position; tiles: Position[]; delay: number; boss: boolean; effect?:string }[];
+  attacks: { enemyId:number; source: Position; tiles: Position[]; delay: number; boss: boolean; effect?:string }[];
   movements: { source: Position; target: Position; portrait: number; delay: number; path: Position[]; enemyId: number }[];
   hazards: Position[]; victory: boolean; revived: boolean;
 };
@@ -64,9 +64,12 @@ export function combatFeedback(before: Run, after: Run, action: GameAction): Com
     living.forEach((e, i) => {
       const delay = 280 + i * 160;
       const volley=after.combat?.volleys?.find(v=>v.enemyId===e.id),tiles=volley?.tiles??[],moved=after.combat?.travel?.find(t=>t.enemyId===e.id)?.path.at(-1);
-      if(tiles.length)cue.attacks.push({source:volley?.source??moved??e,tiles,delay:delay+(moved?500:0),boss:e.type==='boss',effect:e.type==='boss'?cue.bossEffect:undefined});
+      // The Hound marks its old position as the source, then closes the gap.
+      // Assault units do the inverse. Keep each animation on its actual tile.
+      const pursuit = before.chapter===1&&e.type==='boss'&&!!moved&&!!volley&&same(volley.source,e);
+      if(tiles.length)cue.attacks.push({enemyId:e.id,source:volley?.source??moved??e,tiles,delay:delay+(moved&&!pursuit?500:0),boss:e.type==='boss',effect:e.type==='boss'?cue.bossEffect:undefined});
       const next = after.combat?.enemies.find(n => n.id === e.id);
-      if (next && !same(e,next)) cue.movements.push({source:e,target:next,portrait:enemyPortrait(before,e),delay,path:after.combat?.travel?.find(t=>t.enemyId===e.id)?.path??route(c,e,next,BOARD_SIZE,'enemy'),enemyId:e.id});
+      if (next && !same(e,next)) cue.movements.push({source:e,target:next,portrait:enemyPortrait(before,e),delay:delay+(pursuit?475:0),path:after.combat?.travel?.find(t=>t.enemyId===e.id)?.path??route(c,e,next,BOARD_SIZE,'enemy'),enemyId:e.id});
     });
     const arena=combatArena(c);
     cue.hazards = [...(c.hazards ?? []),...(arena?.damage?arena.props:[])];
