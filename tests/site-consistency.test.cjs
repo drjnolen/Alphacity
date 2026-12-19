@@ -9,6 +9,7 @@ const root = path.resolve(__dirname, '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
 const sharedConnectorPages = [
+    'staking/index.html',
     'tools/index.html',
     'intel/index.html',
     'airdrop/index.html',
@@ -23,7 +24,7 @@ const sharedConnectorPages = [
     'verify/index.html',
 ];
 
-test('every non-staking wallet surface uses the same connector without a page-local adapter', () => {
+test('every wallet surface uses the same connector without a page-local adapter', () => {
     for (const relative of sharedConnectorPages) {
         const page = read(relative);
         assert.match(page, /\/shared\/wallet-connector\.js/, `${relative} should load the shared connector`);
@@ -31,12 +32,14 @@ test('every non-staking wallet surface uses the same connector without a page-lo
     }
 });
 
-test('staking retains shared persistence and exposes only the canonical Phantom label', () => {
+test('staking uses the shared wallet connector and persistence without the legacy compiled bundle', () => {
     const page = read('staking/index.html');
-    const bundle = read('assets/index-BymD0MH7.js');
+    const app = read('staking/app.js');
     assert.match(page, /\/shared\/wallet-sync\.js/);
-    assert.doesNotMatch(bundle, /Phantom \(Sui\)/);
-    assert.match(bundle, /window\.phantom\?\.sui&&n\(r\(window\.phantom\.sui,"Phantom"/);
+    assert.match(page, /\/shared\/wallet-connector\.js/);
+    assert.match(page, /\/staking\/app\.js/);
+    assert.doesNotMatch(page, /index-BymD0MH7\.js/);
+    assert.match(app, /AlphaCityWalletConnector\.create/);
 });
 
 test('all gated tool headers link back to the Tools Portal with the same label', () => {

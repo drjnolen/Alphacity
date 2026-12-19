@@ -3,9 +3,11 @@
 
     const CANONICAL_KEY = 'alphacity_wallet';
     const SUI_CHAIN = 'sui:mainnet';
+    const SLUSH_WEB_WALLET_ID = 'com.mystenlabs.suiwallet.web';
     const standardWallets = new Set();
     const registryListeners = new Set();
     let standardReady = false;
+    let standardApi = null;
     let dialogCounter = 0;
 
     function track(eventName, properties) {
@@ -25,6 +27,19 @@
         return normalizeName(canonicalWalletName(value));
     }
 
+    function isSlushFamily(value) {
+        const key = walletKey(value);
+        return key.includes('slush') || key === 'sui wallet';
+    }
+
+    function matchesPreferredWallet(candidateName, preferredName) {
+        const candidateKey = walletKey(candidateName);
+        const preferredKey = walletKey(preferredName);
+        if (!candidateKey || !preferredKey) return false;
+        if (candidateKey === preferredKey) return true;
+        return isSlushFamily(candidateKey) && isSlushFamily(preferredKey);
+    }
+
     function telemetryWalletProvider(value) {
         const key = walletKey(value);
         for (const provider of ['slush', 'phantom', 'suiet', 'nightly', 'martian']) {
@@ -37,6 +52,26 @@
     function shortAddress(value) {
         const address = String(value || '');
         return address ? `${address.slice(0, 6)}...${address.slice(-4)}` : '';
+    }
+
+    function isMobileContext() {
+        try {
+            const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
+            if (/android|iphone|ipad|ipod|mobile/i.test(ua)) return true;
+            return Boolean(typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches);
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function slushDeepLinkUrl() {
+        try {
+            const href = typeof window !== 'undefined' ? String(window.location?.href || '') : '';
+            if (!/^https?:\/\//i.test(href)) return '';
+            return `https://my.slush.app/browse/${href}`;
+        } catch (_) {
+            return '';
+        }
     }
 
     function accountAddresses(accounts) {
@@ -72,23 +107,35 @@
         window.dispatchEvent(new CustomEvent('alphacity-wallet-change', { detail: null }));
     }
 
+    function notifyRegistryListeners() {
+        registryListeners.forEach((listener) => {
+            try { listener(); } catch (_) {}
+        });
+    }
+
+    function pingWalletStandard() {
+        if (!standardApi || typeof window === 'undefined') return;
+        try {
+            window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: standardApi }));
+        } catch (_) {}
+    }
+
     function setupWalletStandard() {
         if (standardReady || typeof window === 'undefined') return;
         standardReady = true;
         const register = (...wallets) => {
             wallets.filter(Boolean).forEach((wallet) => standardWallets.add(wallet));
-            registryListeners.forEach((listener) => {
-                try { listener(); } catch (_) {}
+            notifyRegistryListeners();
+            return () => wallets.forEach((wallet) => {
+                standardWallets.delete(wallet);
+                notifyRegistryListeners();
             });
-            return () => wallets.forEach((wallet) => standardWallets.delete(wallet));
         };
-        const api = Object.freeze({ register });
+        standardApi = Object.freeze({ register });
         window.addEventListener('wallet-standard:register-wallet', (event) => {
-            try { event.detail(api); } catch (_) {}
+            try { event.detail(standardApi); } catch (_) {}
         });
-        try {
-            window.dispatchEvent(new CustomEvent('wallet-standard:app-ready', { detail: api }));
-        } catch (_) {}
+        pingWalletStandard();
     }
 
     function legacyAdapter(provider, name, options = {}) {
@@ -98,13 +145,25 @@
         return {
             name: canonicalWalletName(name),
             source: 'legacy',
+            isWebWallet: false,
+            priority: 2,
             supportsAccountSwitch,
             supportsPersonalMessage: Boolean(provider.signPersonalMessage || provider.signMessage),
             forceFreshConnect,
-            async connect({ silent, preferredAddress } = {}) {
+            getConnection() {
+                return selectedAddress ? {
+                    wallet: provider,
+                    account: selectedAddress,
+                    address: selectedAddress,
+                    walletName: canonicalWalletName(name),
+                    source: 'legacy',
+                    isWebWallet: false,
+                } : null;
+            },
+            async connect({ silent, preferredAddress, forceFresh = false } = {}) {
                 selectedAddress = preferredAddress || selectedAddress;
                 let result = null;
-                if (!silent && forceFreshConnect) {
+                if (!silent && forceFresh && forceFreshConnect) {
                     try { if (provider.disconnect) await provider.disconnect(); } catch (_) {}
                     try { if (provider.requestPermissions) await provider.requestPermissions(); } catch (_) {}
                 }
@@ -149,6 +208,13 @@
             async signAndExecuteTransaction(transaction) {
                 if (provider.signAndExecuteTransaction) {
                     return provider.signAndExecuteTransaction({ transaction });
+                }
+                if (provider.signTransaction && root.AlphaCitySui?.executeSignedTransaction) {
+                    const signed = await provider.signTransaction({ transaction });
+                    return root.AlphaCitySui.executeSignedTransaction({
+                        bytes: signed.bytes,
+                        signature: signed.signature,
+                    });
                 }
                 if (provider.signAndExecuteTransactionBlock) {
                     return provider.signAndExecuteTransactionBlock({
@@ -196,34 +262,92 @@
         const connectFeature = wallet.features?.['standard:connect'];
         const disconnectFeature = wallet.features?.['standard:disconnect'];
         const modernSignFeature = wallet.features?.['sui:signAndExecuteTransaction'];
+        const modernSignOnlyFeature = wallet.features?.['sui:signTransaction'];
         const legacySignFeature = wallet.features?.['sui:signAndExecuteTransactionBlock'];
+        const legacySignOnlyFeature = wallet.features?.['sui:signTransactionBlock'];
+        const reportEffectsFeature = wallet.features?.['sui:reportTransactionEffects'];
         const personalMessageFeature = wallet.features?.['sui:signPersonalMessage'];
         const legacyMessageFeature = wallet.features?.['sui:signMessage'];
         const name = canonicalWalletName(wallet.name);
+        const isWebWallet = wallet.id === SLUSH_WEB_WALLET_ID;
         const forceFreshConnect = walletKey(name).includes('slush');
         let connectedAccounts = [];
         let selectedAccount = null;
+
+        function eligibleAccounts(candidates) {
+            return (candidates || []).filter((account) => (
+                account?.address && (!account?.chains?.length || account.chains.includes(SUI_CHAIN))
+            ));
+        }
+
+        function resolveAccount(preferredAddress) {
+            const available = eligibleAccounts([...connectedAccounts, ...(wallet.accounts || [])]);
+            return available.find((account) => account.address === preferredAddress)
+                || available.find((account) => account.address === selectedAccount?.address)
+                || available[0]
+                || null;
+        }
+
         return {
             name,
             source: 'standard',
+            isWebWallet,
+            priority: isWebWallet ? 1 : 3,
             supportsAccountSwitch: true,
             supportsPersonalMessage: Boolean(
                 personalMessageFeature?.signPersonalMessage || legacyMessageFeature?.signMessage
             ),
             forceFreshConnect,
-            async connect({ silent, preferredAddress } = {}) {
-                if (!silent && forceFreshConnect && disconnectFeature?.disconnect) {
+            getConnection() {
+                const account = resolveAccount(selectedAccount?.address);
+                return account ? {
+                    wallet,
+                    account,
+                    address: account.address,
+                    walletName: name,
+                    source: 'standard',
+                    isWebWallet,
+                } : null;
+            },
+            async connect({ silent, preferredAddress, forceFresh = false } = {}) {
+                // Per Sui Wallet Standard persistent authorization, wallets
+                // auto-populate wallet.accounts on load; check them first on
+                // silent reconnect instead of relying solely on deprecated { silent: true }.
+                if (silent) {
+                    const existing = eligibleAccounts(wallet.accounts || []);
+                    if (existing.length) {
+                        connectedAccounts = existing;
+                        selectedAccount = existing.find((account) => account.address === preferredAddress) || existing[0];
+                        return selectedAccount.address;
+                    }
+                    const result = await connectFeature.connect({ silent: true });
+                    connectedAccounts = result?.accounts || wallet.accounts || [];
+                    const availableAccounts = eligibleAccounts([...connectedAccounts, ...(wallet.accounts || [])]);
+                    selectedAccount = availableAccounts.find((account) => account.address === preferredAddress)
+                        || availableAccounts[0];
+                    if (!selectedAccount?.address) throw new Error(`${name} returned no Sui account.`);
+                    return selectedAccount.address;
+                }
+
+                // Only disconnect first when explicitly switching accounts so initial
+                // manual connects preserve user activation (for Slush web popups) and
+                // avoid disconnect-then-connect races in Slush extension / mobile WebViews.
+                if (!silent && forceFresh && forceFreshConnect && disconnectFeature?.disconnect) {
                     try { await disconnectFeature.disconnect(); } catch (_) {}
                 }
+
                 let result;
-                try { result = await connectFeature.connect({ silent: Boolean(silent) }); }
-                catch (error) {
-                    if (silent) throw error;
+                try {
                     result = await connectFeature.connect();
+                } catch (error) {
+                    if (error instanceof TypeError) {
+                        result = await connectFeature.connect({});
+                    } else {
+                        throw error;
+                    }
                 }
                 connectedAccounts = result?.accounts || wallet.accounts || [];
-                const availableAccounts = [...connectedAccounts, ...(wallet.accounts || [])]
-                    .filter((account) => !account?.chains?.length || account.chains.includes(SUI_CHAIN));
+                const availableAccounts = eligibleAccounts([...connectedAccounts, ...(wallet.accounts || [])]);
                 selectedAccount = availableAccounts.find((account) => account.address === preferredAddress)
                     || availableAccounts[0];
                 if (!selectedAccount?.address) throw new Error(`${name} returned no Sui account.`);
@@ -233,15 +357,31 @@
                 return suiAccountAddresses([...connectedAccounts, ...(wallet.accounts || [])]);
             },
             async selectAccount(address) {
-                selectedAccount = [...connectedAccounts, ...(wallet.accounts || [])]
+                selectedAccount = eligibleAccounts([...connectedAccounts, ...(wallet.accounts || [])])
                     .find((account) => account.address === address) || selectedAccount;
             },
             async signAndExecuteTransaction(transaction) {
-                const account = selectedAccount || [...connectedAccounts, ...(wallet.accounts || [])]
-                    .find((candidate) => !candidate.chains?.length || candidate.chains.includes(SUI_CHAIN));
+                const account = resolveAccount(selectedAccount?.address);
                 if (!account) throw new Error(`${name} returned no Sui account.`);
                 if (modernSignFeature?.signAndExecuteTransaction) {
                     return modernSignFeature.signAndExecuteTransaction({ transaction, account, chain: SUI_CHAIN });
+                }
+                if (modernSignOnlyFeature?.signTransaction && root.AlphaCitySui?.executeSignedTransaction) {
+                    const signed = await modernSignOnlyFeature.signTransaction({ transaction, account, chain: SUI_CHAIN });
+                    const executed = await root.AlphaCitySui.executeSignedTransaction({
+                        bytes: signed.bytes,
+                        signature: signed.signature,
+                    });
+                    if (executed?.effectsBcs && typeof reportEffectsFeature?.reportTransactionEffects === 'function') {
+                        try {
+                            await reportEffectsFeature.reportTransactionEffects({
+                                effects: executed.effectsBcs,
+                                account,
+                                chain: SUI_CHAIN,
+                            });
+                        } catch (_) {}
+                    }
+                    return executed;
                 }
                 if (legacySignFeature?.signAndExecuteTransactionBlock) {
                     return legacySignFeature.signAndExecuteTransactionBlock({
@@ -251,11 +391,21 @@
                         options: { showEffects: true, showEvents: true, showObjectChanges: true },
                     });
                 }
+                if (legacySignOnlyFeature?.signTransactionBlock && root.AlphaCitySui?.executeSignedTransaction) {
+                    const signed = await legacySignOnlyFeature.signTransactionBlock({
+                        transactionBlock: transaction,
+                        account,
+                        chain: SUI_CHAIN,
+                    });
+                    return root.AlphaCitySui.executeSignedTransaction({
+                        bytes: signed.transactionBlockBytes || signed.bytes,
+                        signature: signed.signature,
+                    });
+                }
                 throw new Error(`${name} cannot sign Sui transactions.`);
             },
             async signPersonalMessage(message) {
-                const account = selectedAccount || [...connectedAccounts, ...(wallet.accounts || [])]
-                    .find((candidate) => !candidate.chains?.length || candidate.chains.includes(SUI_CHAIN));
+                const account = resolveAccount(selectedAccount?.address);
                 if (!account) throw new Error(`${name} returned no Sui account.`);
                 if (personalMessageFeature?.signPersonalMessage) {
                     return personalMessageFeature.signPersonalMessage({ message, account });
@@ -268,10 +418,17 @@
             subscribe(callback) {
                 const eventsFeature = wallet.features?.['standard:events'];
                 if (typeof eventsFeature?.on !== 'function') return () => {};
-                const unsubscribe = eventsFeature.on('change', ({ accounts } = {}) => {
-                    connectedAccounts = accounts || wallet.accounts || [];
-                    const availableAccounts = connectedAccounts
-                        .filter((account) => !account?.chains?.length || account.chains.includes(SUI_CHAIN));
+                const unsubscribe = eventsFeature.on('change', (properties = {}) => {
+                    const { accounts, chains, features } = properties || {};
+                    if (!Array.isArray(accounts)) {
+                        if (wallet.accounts?.length) connectedAccounts = wallet.accounts;
+                        return;
+                    }
+                    if (!accounts.length && (chains?.length || features) && wallet.accounts?.length) {
+                        return;
+                    }
+                    connectedAccounts = accounts;
+                    const availableAccounts = eligibleAccounts(connectedAccounts);
                     selectedAccount = availableAccounts.find((account) => account.address === selectedAccount?.address)
                         || availableAccounts[0]
                         || null;
@@ -287,19 +444,25 @@
         };
     }
 
+    function dedupeWalletKey(value) {
+        return isSlushFamily(value) ? 'slush' : walletKey(value);
+    }
+
     function discoverWallets() {
         setupWalletStandard();
         const adapters = [];
         const positions = new Map();
         const add = (adapter) => {
-            const key = walletKey(adapter.name);
+            const key = dedupeWalletKey(adapter.name);
             const index = positions.get(key);
             if (index == null) {
                 positions.set(key, adapters.length);
                 adapters.push(adapter);
                 return;
             }
-            if (adapter.source === 'standard' && adapters[index].source !== 'standard') adapters[index] = adapter;
+            if ((adapter.priority || 0) > (adapters[index].priority || 0)) {
+                adapters[index] = adapter;
+            }
         };
 
         if (root.suiet) add(legacyAdapter(root.suiet, 'Suiet'));
@@ -344,9 +507,10 @@
             .ac-wallet-dialog-title{margin:0;color:#fff;font-size:1.125rem;font-weight:700}
             .ac-wallet-dialog-copy{margin:.25rem 0 1rem;color:#9ca3af;font-size:.875rem;line-height:1.5}
             .ac-wallet-choice-list{display:grid;gap:.5rem}
-            .ac-wallet-choice,.ac-wallet-cancel{width:100%;border:1px solid #4b5563;border-radius:.65rem;background:transparent;padding:.75rem 1rem;color:#fff;text-align:left;transition:border-color .18s,background .18s,color .18s}
+            .ac-wallet-choice,.ac-wallet-cancel{width:100%;border:1px solid #4b5563;border-radius:.65rem;background:transparent;padding:.75rem 1rem;color:#fff;text-align:left;transition:border-color .18s,background .18s,color .18s;display:flex;align-items:center;justify-content:space-between;gap:.5rem;text-decoration:none;box-sizing:border-box}
             .ac-wallet-choice:hover,.ac-wallet-choice:focus-visible{border-color:#3b82f6;background:rgba(59,130,246,.08)}
-            .ac-wallet-cancel{margin-top:1rem;color:#9ca3af;text-align:center}
+            .ac-wallet-choice-meta{color:#9ca3af;font-size:.75rem;font-weight:500}
+            .ac-wallet-cancel{margin-top:1rem;color:#9ca3af;justify-content:center;text-align:center}
             .ac-wallet-cancel:hover,.ac-wallet-cancel:focus-visible{border-color:#6b7280;color:#fff}
             .ac-wallet-choice:focus-visible,.ac-wallet-cancel:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
             .ac-wallet-dot{width:.5rem;height:.5rem;flex:0 0 auto;border-radius:999px;background:#22c55e}
@@ -400,8 +564,21 @@
                 resolve(value || null);
             };
             options.forEach((option) => {
-                const button = createElement('button', 'ac-wallet-choice', option.label);
+                if (option.href) {
+                    const link = createElement('a', 'ac-wallet-choice');
+                    link.href = option.href;
+                    link.rel = 'noopener noreferrer';
+                    if (option.newTab) link.target = '_blank';
+                    link.append(createElement('span', '', option.label));
+                    if (option.meta) link.append(createElement('span', 'ac-wallet-choice-meta', option.meta));
+                    link.addEventListener('click', () => finish(null));
+                    list.append(link);
+                    return;
+                }
+                const button = createElement('button', 'ac-wallet-choice');
                 button.type = 'button';
+                button.append(createElement('span', '', option.label));
+                if (option.meta) button.append(createElement('span', 'ac-wallet-choice-meta', option.meta));
                 button.addEventListener('click', () => finish(option.value));
                 list.append(button);
             });
@@ -438,7 +615,7 @@
                 element.inert = true;
                 element.setAttribute('aria-hidden', 'true');
             });
-            card.querySelector('button')?.focus();
+            card.querySelector('button, a[href]')?.focus();
         });
     }
 
@@ -465,6 +642,22 @@
 
         function session() {
             return address && walletName ? { walletName, address } : null;
+        }
+
+        function getConnection() {
+            if (!adapter || !address) return null;
+            if (typeof adapter.getConnection === 'function') {
+                const active = adapter.getConnection();
+                if (active) return active;
+            }
+            return {
+                wallet: null,
+                account: address,
+                address,
+                walletName,
+                source: adapter.source || 'unknown',
+                isWebWallet: Boolean(adapter.isWebWallet),
+            };
         }
 
         function render() {
@@ -523,21 +716,41 @@
                 wallets = wallets.filter((wallet) => wallet.supportsPersonalMessage);
             }
             if (!wallets.length) {
+                pingWalletStandard();
                 await new Promise((resolve) => setTimeout(resolve, 600));
                 wallets = discoverWallets();
                 if (requirePersonalMessage) {
                     wallets = wallets.filter((wallet) => wallet.supportsPersonalMessage);
                 }
             }
-            if (!wallets.length) throw new Error('No supported wallet found. Install Slush, Suiet, Sui Wallet, or Phantom with Sui enabled.');
-            const preferred = wallets.find((wallet) => walletKey(wallet.name) === walletKey(preferredName));
+            if (!wallets.length) {
+                throw new Error('No Sui wallet detected. Install the Slush browser extension, open this page inside the Slush mobile app, or use a Wallet Standard compatible Sui wallet.');
+            }
+            const preferred = wallets.find((wallet) => matchesPreferredWallet(wallet.name, preferredName));
             if (preferred) return preferred;
             if (automatic && preferredName) throw new Error(`${preferredName} is not available for automatic reconnection.`);
-            if (wallets.length === 1 && !alwaysPrompt) return wallets[0];
+            const deepLink = isMobileContext() ? slushDeepLinkUrl() : '';
+            const hasNativeWallet = wallets.some((wallet) => !wallet.isWebWallet);
+            const showMobileSlushLink = Boolean(deepLink && !hasNativeWallet);
+            if (wallets.length === 1 && !alwaysPrompt && !showMobileSlushLink) return wallets[0];
+            const choiceOptions = wallets.map((wallet) => ({
+                label: wallet.name,
+                meta: wallet.isWebWallet ? 'Web App' : '',
+                value: wallet,
+            }));
+            if (showMobileSlushLink) {
+                choiceOptions.push({
+                    label: 'Open in Slush App',
+                    meta: 'Mobile App',
+                    href: deepLink,
+                });
+            }
             return choose({
                 title: 'Select Wallet',
-                description: 'Choose which wallet to connect.',
-                options: wallets.map((wallet) => ({ label: wallet.name, value: wallet })),
+                description: showMobileSlushLink
+                    ? 'Connect with Slush Web App here, or open this page inside the Slush mobile app.'
+                    : 'Choose which wallet to connect.',
+                options: choiceOptions,
             });
         }
 
@@ -549,9 +762,13 @@
                 if (!automatic) track('wallet_connect', { status: 'started' });
                 const nextAdapter = await selectProvider(preferredSession?.walletName, automatic);
                 if (!nextAdapter) return session();
+                const sameProviderSwitch = Boolean(
+                    switchingFrom && walletKey(switchingFrom.name) === walletKey(nextAdapter.name)
+                );
                 const nextAddress = await nextAdapter.connect({
                     silent: automatic,
                     preferredAddress: preferredSession?.address,
+                    forceFresh: sameProviderSwitch,
                 });
                 const accounts = await nextAdapter.getAccounts();
                 let chosenAddress = nextAddress;
@@ -620,7 +837,7 @@
                 let reconnectedAddress = '';
                 accountSwitchInProgress = true;
                 try {
-                    reconnectedAddress = await currentAdapter.connect({ silent: false });
+                    reconnectedAddress = await currentAdapter.connect({ silent: false, forceFresh: true });
                     availableAccounts = await currentAdapter.getAccounts();
                 } finally {
                     accountSwitchInProgress = false;
@@ -738,7 +955,7 @@
                 if (address || adapter) update(null, '', true);
                 return;
             }
-            if (walletKey(nextSession.walletName) === walletKey(walletName) && nextSession.address === address) return;
+            if (matchesPreferredWallet(walletName, nextSession.walletName) && nextSession.address === address) return;
             if (address || adapter) update(null, '', true, false);
             scheduleReconnect(nextSession, true);
         }
@@ -762,10 +979,17 @@
             const action = address ? walletOptions() : connect();
             action.catch((error) => {
                 console.error('[wallet-connector]', error);
+                const deepLink = slushDeepLinkUrl();
+                const errorOptions = deepLink ? [{
+                    label: 'Open in Slush App',
+                    meta: 'my.slush.app',
+                    href: deepLink,
+                    newTab: !isMobileContext(),
+                }] : [];
                 choose({
                     title: 'Wallet Connection Failed',
                     description: error.message || 'The wallet could not be connected.',
-                    options: [],
+                    options: errorOptions,
                     cancelLabel: 'OK',
                 });
             });
@@ -798,6 +1022,7 @@
             signAndExecuteTransaction,
             signPersonalMessage,
             getSession: session,
+            getConnection,
             destroy() {
                 destroyed = true;
                 clearReconnectTimer();
@@ -814,9 +1039,12 @@
         });
     }
 
+    setupWalletStandard();
+
     root.AlphaCityWalletConnector = Object.freeze({
         create: createConnector,
         shortAddress,
         canonicalWalletName,
+        slushDeepLinkUrl,
     });
 })(typeof window !== 'undefined' ? window : globalThis);

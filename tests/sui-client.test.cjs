@@ -255,3 +255,112 @@ test('staking bridge reroutes only legacy JSON-RPC requests', async () => {
     global.AlphaCitySui = originalLayer;
     delete global.__alphaCitySuiJsonRpcBridgeInstalled;
 });
+
+test('getBalance, getOwnedObjects, and getCoinMetadata fall back to GraphQL when gRPC fails', async () => {
+    const failingGrpc = {
+        async getBalance() { throw new Error('gRPC blocked'); },
+        async listOwnedObjects() { throw new Error('gRPC blocked'); },
+        async getCoinMetadata() { throw new Error('gRPC blocked'); },
+    };
+    const queries = [];
+    const layer = createSuiDataLayer({
+        grpcClient: failingGrpc,
+        graphqlUrls: ['mock'],
+        graphqlClients: [{
+            async query({ query, variables }) {
+                queries.push({ query, variables });
+                if (query.includes('GetBalance')) {
+                    return { data: { address: { balance: { totalBalance: '999', coinBalance: '900', addressBalance: '99' } } } };
+                }
+                if (query.includes('QueryObjects')) {
+                    return {
+                        data: {
+                            objects: {
+                                pageInfo: { hasNextPage: false, endCursor: null },
+                                nodes: [{
+                                    address: '0xstake1',
+                                    version: '3',
+                                    digest: 'd1',
+                                    owner: { __typename: 'AddressOwner', address: { address: '0xowner' } },
+                                    asMoveObject: {
+                                        contents: {
+                                            type: { repr: '0x0000000000000000000000000000000000000000000000000000000000000abc::city_staking::UserStake<0x2::sui::SUI>' },
+                                            json: { staked_amount: '500', claimed_credits: '10' },
+                                        },
+                                    },
+                                }],
+                            },
+                        },
+                    };
+                }
+                if (query.includes('GetCoinMetadata')) {
+                    return { data: { coinMetadata: { decimals: 9, name: 'Alpha City', symbol: 'CITY', description: '', iconUrl: '' } } };
+                }
+                return { data: {} };
+            },
+        }],
+    });
+
+    const balance = await layer.rpc('suix_getBalance', ['0xowner', '0x2::sui::SUI']);
+    assert.equal(balance.totalBalance, '999');
+    assert.equal(balance.addressBalance, '99');
+
+    const owned = await layer.rpc('suix_getOwnedObjects', [
+        '0xowner',
+        { filter: { StructType: '0xabc::city_staking::UserStake<0x2::sui::SUI>' }, options: { showType: true, showContent: true } },
+    ]);
+    assert.equal(owned.data.length, 1);
+    assert.equal(owned.data[0].data.objectId, '0xstake1');
+    assert.equal(owned.data[0].data.content.fields.staked_amount, '500');
+
+    const meta = await layer.rpc('suix_getCoinMetadata', ['0x2::sui::SUI']);
+    assert.equal(meta.decimals, 9);
+    assert.equal(meta.symbol, 'CITY');
+    assert.equal(queries.length, 3);
+});
+
+test('bridgeStandardWallet announces wallets to both existing and late app-ready listeners and cleans up', () => {
+    const { bridgeStandardWallet } = AlphaCitySuiBundle;
+    const listeners = new Map();
+    const target = {
+        addEventListener(type, fn) {
+            const list = listeners.get(type) || [];
+            list.push(fn);
+            listeners.set(type, list);
+        },
+        removeEventListener(type, fn) {
+            listeners.set(type, (listeners.get(type) || []).filter(item => item !== fn));
+        },
+        dispatchEvent(event) {
+            (listeners.get(event.type) || []).forEach(fn => fn(event));
+            return true;
+        },
+    };
+    const seen = new Set();
+    const api = {
+        register(wallet) {
+            seen.add(wallet);
+            return () => seen.delete(wallet);
+        },
+    };
+    target.addEventListener('wallet-standard:register-wallet', (event) => event.detail(api));
+    const fakeWallet = { id: 'com.mystenlabs.suiwallet.web', name: 'Slush' };
+    const dispose = bridgeStandardWallet(fakeWallet, target);
+    assert.equal(seen.has(fakeWallet), true);
+
+    const lateSeen = new Set();
+    target.dispatchEvent(new CustomEvent('wallet-standard:app-ready', {
+        detail: {
+            register(wallet) {
+                lateSeen.add(wallet);
+                return () => lateSeen.delete(wallet);
+            },
+        },
+    }));
+    assert.equal(lateSeen.has(fakeWallet), true);
+
+    dispose();
+    assert.equal(seen.has(fakeWallet), false);
+    assert.equal(lateSeen.has(fakeWallet), false);
+});
+

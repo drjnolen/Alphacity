@@ -1,12 +1,36 @@
 import { SuiGrpcClient } from '@mysten/sui/grpc';
 import { SuiGraphQLClient } from '@mysten/sui/graphql';
 import { Transaction } from '@mysten/sui/transactions';
+import { fromBase64 } from '@mysten/sui/utils';
+import { registerSlushWallet } from '@mysten/slush-wallet';
 
 const DEFAULT_GRPC_URL = 'https://fullnode.mainnet.sui.io:443';
 const DEFAULT_GRAPHQL_URLS = [
     'https://graphql.mainnet.sui.io/graphql',
     'https://sui-mainnet.mystenlabs.com/graphql',
 ];
+
+const BALANCE_QUERY = `
+query GetBalance($owner: SuiAddress!, $coinType: String!) {
+  address(address: $owner) {
+    balance(coinType: $coinType) {
+      totalBalance
+      coinBalance
+      addressBalance
+    }
+  }
+}`;
+
+const COIN_METADATA_QUERY = `
+query GetCoinMetadata($coinType: String!) {
+  coinMetadata(coinType: $coinType) {
+    decimals
+    name
+    symbol
+    description
+    iconUrl
+  }
+}`;
 
 const STAKED_SUI_QUERY = `
 query GetStakes($owner: SuiAddress!) {
@@ -388,15 +412,32 @@ export function createSuiDataLayer(config = {}) {
 
     async function getBalance(params) {
         const [owner, coinType] = params;
-        const { balance } = await grpc.getBalance({ owner, coinType });
-        return {
-            coinType: balance.coinType,
-            totalBalance: balance.balance,
-            coinBalance: balance.coinBalance,
-            addressBalance: balance.addressBalance,
-            coinObjectCount: 0,
-            lockedBalance: {},
-        };
+        try {
+            const { balance } = await grpc.getBalance({ owner, coinType });
+            return {
+                coinType: balance.coinType,
+                totalBalance: balance.balance,
+                coinBalance: balance.coinBalance,
+                addressBalance: balance.addressBalance,
+                coinObjectCount: 0,
+                lockedBalance: {},
+            };
+        } catch (grpcError) {
+            try {
+                const data = await graphql(BALANCE_QUERY, { owner, coinType: coinType || '0x2::sui::SUI' }, 1);
+                const balance = data?.address?.balance;
+                return {
+                    coinType: coinType || '0x2::sui::SUI',
+                    totalBalance: String(balance?.totalBalance ?? '0'),
+                    coinBalance: String(balance?.coinBalance ?? '0'),
+                    addressBalance: String(balance?.addressBalance ?? '0'),
+                    coinObjectCount: 0,
+                    lockedBalance: {},
+                };
+            } catch (_) {
+                throw grpcError;
+            }
+        }
     }
 
     async function getAllBalances(params) {
@@ -439,20 +480,45 @@ export function createSuiDataLayer(config = {}) {
         const [owner, query = {}, cursor = null, limit = 50] = params;
         const options = query?.options || {};
         const filter = query?.filter || null;
-        const page = await grpc.listOwnedObjects({
-            owner,
-            cursor,
-            limit: pageSize(limit),
-            type: legacyFilterType(filter) || undefined,
-            include: normalizeOptions(options),
-        });
-        return {
-            data: page.objects
-                .filter(object => matchesFilter(object.type || '', filter))
-                .map(object => legacyObject(object, options)),
-            hasNextPage: page.hasNextPage,
-            nextCursor: page.cursor,
-        };
+        try {
+            const page = await grpc.listOwnedObjects({
+                owner,
+                cursor,
+                limit: pageSize(limit),
+                type: legacyFilterType(filter) || undefined,
+                include: normalizeOptions(options),
+            });
+            return {
+                data: page.objects
+                    .filter(object => matchesFilter(object.type || '', filter))
+                    .map(object => legacyObject(object, options)),
+                hasNextPage: page.hasNextPage,
+                nextCursor: page.cursor,
+            };
+        } catch (grpcError) {
+            try {
+                const graphqlFilter = { owner };
+                const type = legacyFilterType(filter)
+                    || filter?.Package
+                    || (filter?.MoveModule ? `${filter.MoveModule.package}::${filter.MoveModule.module}` : null);
+                if (type) graphqlFilter.type = type;
+                const data = await graphql(QUERY_OBJECTS, {
+                    filter: graphqlFilter,
+                    cursor,
+                    limit: pageSize(limit),
+                }, 1);
+                const connection = data?.objects;
+                return {
+                    data: (connection?.nodes || [])
+                        .filter(node => matchesFilter(node?.asMoveObject?.contents?.type?.repr || '', filter))
+                        .map(node => legacyGraphqlObject(node, options)),
+                    hasNextPage: Boolean(connection?.pageInfo?.hasNextPage),
+                    nextCursor: connection?.pageInfo?.endCursor || null,
+                };
+            } catch (_) {
+                throw grpcError;
+            }
+        }
     }
 
     async function getObject(params) {
@@ -469,16 +535,34 @@ export function createSuiDataLayer(config = {}) {
 
     async function getCoinMetadata(params) {
         const [coinType] = params;
-        const { coinMetadata } = await grpc.getCoinMetadata({ coinType });
-        if (!coinMetadata) return null;
-        return {
-            id: coinMetadata.id,
-            decimals: coinMetadata.decimals,
-            name: coinMetadata.name,
-            symbol: coinMetadata.symbol,
-            description: coinMetadata.description,
-            iconUrl: coinMetadata.iconUrl,
-        };
+        try {
+            const { coinMetadata } = await grpc.getCoinMetadata({ coinType });
+            if (!coinMetadata) return null;
+            return {
+                id: coinMetadata.id,
+                decimals: coinMetadata.decimals,
+                name: coinMetadata.name,
+                symbol: coinMetadata.symbol,
+                description: coinMetadata.description,
+                iconUrl: coinMetadata.iconUrl,
+            };
+        } catch (grpcError) {
+            try {
+                const data = await graphql(COIN_METADATA_QUERY, { coinType }, 1);
+                const coinMetadata = data?.coinMetadata;
+                if (!coinMetadata) return null;
+                return {
+                    id: null,
+                    decimals: coinMetadata.decimals,
+                    name: coinMetadata.name,
+                    symbol: coinMetadata.symbol,
+                    description: coinMetadata.description,
+                    iconUrl: coinMetadata.iconUrl,
+                };
+            } catch (_) {
+                throw grpcError;
+            }
+        }
     }
 
     async function getTotalSupply(params) {
@@ -743,14 +827,78 @@ export function createSuiDataLayer(config = {}) {
             });
             return transaction;
         },
+        createClaimTransaction({ sender, coinType, packageId, poolId, clockId, stakeObjectIds }) {
+            const ids = (stakeObjectIds || []).filter(Boolean);
+            if (!ids.length) throw new Error('No claimable stake positions found.');
+            const transaction = new Transaction();
+            transaction.setSender(sender);
+            ids.forEach((stakeId) => {
+                transaction.moveCall({
+                    target: `${packageId}::city_staking::claim_credits`,
+                    typeArguments: [coinType],
+                    arguments: [
+                        transaction.object(poolId),
+                        transaction.object(stakeId),
+                        transaction.object(clockId),
+                    ],
+                });
+            });
+            return transaction;
+        },
+        createUnstakeTransaction({ sender, coinType, packageId, poolId, clockId, stakeObjectIds }) {
+            const ids = (stakeObjectIds || []).filter(Boolean);
+            if (!ids.length) throw new Error('No unlocked stake positions found.');
+            const transaction = new Transaction();
+            transaction.setSender(sender);
+            ids.forEach((stakeId) => {
+                transaction.moveCall({
+                    target: `${packageId}::city_staking::unstake`,
+                    typeArguments: [coinType],
+                    arguments: [
+                        transaction.object(poolId),
+                        transaction.object(stakeId),
+                        transaction.object(clockId),
+                    ],
+                });
+            });
+            return transaction;
+        },
         async prepareTransaction(input) {
-            // Migrate before building: the embedded staking SDK only discovers
+            // Migrate before building: legacy TransactionBlock instances only discover
             // coin objects and cannot pay gas from a SUI address balance.
             // Both SDK generations use the same brand symbol; only the modern
             // Transaction has getData and can be copied with unresolved intents.
             const transaction = Transaction.from(typeof input.getData === 'function' ? input : input.serialize());
             const bytes = await transaction.build({ client: grpc });
             return { transaction, bytes };
+        },
+        async executeSignedTransaction({ bytes, signature, signatures }) {
+            const txBytes = bytes instanceof Uint8Array ? bytes : fromBase64(String(bytes || ''));
+            const sigList = Array.isArray(signatures) ? signatures : (signature ? [signature] : []);
+            if (!sigList.length) throw new Error('Signed transaction is missing a signature.');
+            const executed = await grpc.executeTransaction({
+                transaction: txBytes,
+                signatures: sigList,
+                include: { effects: true },
+            });
+            const tx = executed?.Transaction || executed?.FailedTransaction || executed;
+            const effects = tx?.effects || null;
+            if (executed?.$kind === 'FailedTransaction' || effects?.status?.success === false) {
+                throw new Error(executionErrorMessage(effects?.status?.error) || 'Transaction failed on-chain.');
+            }
+            let effectsBcs = null;
+            if (typeof effects?.bcs === 'string') {
+                effectsBcs = effects.bcs;
+            } else if (effects?.bcs instanceof Uint8Array && typeof btoa === 'function') {
+                let binary = '';
+                effects.bcs.forEach((byte) => { binary += String.fromCharCode(byte); });
+                effectsBcs = btoa(binary);
+            }
+            return {
+                digest: tx?.digest || effects?.transactionDigest || '',
+                effects,
+                effectsBcs,
+            };
         },
         grpcClient: grpc,
         transport: 'grpc+graphql',
@@ -759,7 +907,74 @@ export function createSuiDataLayer(config = {}) {
     };
 }
 
+export function bridgeStandardWallet(wallet, target = typeof window !== 'undefined' ? window : null) {
+    if (!wallet || !target || typeof target.addEventListener !== 'function' || typeof target.dispatchEvent !== 'function') {
+        return () => {};
+    }
+    const cleanups = new Set();
+    let disposed = false;
+    const registerWith = (api) => {
+        if (disposed || typeof api?.register !== 'function') return;
+        try {
+            const cleanup = api.register(wallet);
+            if (typeof cleanup === 'function') cleanups.add(cleanup);
+        } catch (_) {}
+    };
+    const handleAppReady = (event) => registerWith(event?.detail);
+    target.addEventListener('wallet-standard:app-ready', handleAppReady);
+    try {
+        target.dispatchEvent(new CustomEvent('wallet-standard:register-wallet', { detail: registerWith }));
+    } catch (_) {}
+    return () => {
+        if (disposed) return;
+        disposed = true;
+        target.removeEventListener('wallet-standard:app-ready', handleAppReady);
+        cleanups.forEach((cleanup) => {
+            try { cleanup(); } catch (_) {}
+        });
+        cleanups.clear();
+    };
+}
+
+export function registerSlushWebWallet(appName = 'Alpha City', options = {}) {
+    if (typeof window === 'undefined') return null;
+    if (window.__alphaCitySlushWebWalletRegistered) return window.__alphaCitySlushWebWalletRegistered;
+    try {
+        const registered = registerSlushWallet(appName, options);
+        if (!registered?.wallet) return null;
+        const disconnectBridge = bridgeStandardWallet(registered.wallet, window);
+        const originalDispose = typeof registered.wallet.dispose === 'function'
+            ? registered.wallet.dispose.bind(registered.wallet)
+            : null;
+        registered.wallet.dispose = () => {
+            disconnectBridge();
+            window.__alphaCitySlushWebWalletRegistered = null;
+            if (originalDispose) originalDispose();
+        };
+        const handle = {
+            wallet: registered.wallet,
+            unregister() {
+                disconnectBridge();
+                window.__alphaCitySlushWebWalletRegistered = null;
+                registered.unregister?.();
+            },
+        };
+        window.__alphaCitySlushWebWalletRegistered = handle;
+        return handle;
+    } catch (_) {
+        return null;
+    }
+}
+
 const defaultLayer = typeof window !== 'undefined' ? createSuiDataLayer() : null;
 if (typeof window !== 'undefined') window.AlphaCitySui = defaultLayer;
+if (
+    typeof window !== 'undefined'
+    && typeof document !== 'undefined'
+    && typeof window.location?.protocol === 'string'
+    && /^https?:$/i.test(window.location.protocol)
+) {
+    registerSlushWebWallet('Alpha City');
+}
 
 export default defaultLayer;

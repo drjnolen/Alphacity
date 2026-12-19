@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const source = fs.readFileSync(path.resolve(__dirname, '..', 'shared', 'wallet-connector.js'), 'utf8');
 
@@ -13,8 +14,9 @@ test('shared wallet connector exposes provider, account, and disconnect options'
     assert.match(source, /Disconnect/);
 });
 
-test('shared wallet connector signs through modern and legacy Sui wallet features', () => {
+test('shared wallet connector signs through modern, sign-only, and legacy Sui wallet features', () => {
     assert.match(source, /sui:signAndExecuteTransaction/);
+    assert.match(source, /sui:signTransaction/);
     assert.match(source, /sui:signAndExecuteTransactionBlock/);
     assert.match(source, /signAndExecuteTransaction,/);
     assert.match(source, /selectedAccount\s*=\s*availableAccounts\.find/);
@@ -45,11 +47,11 @@ test('Phantom is presented once while its Sui-specific provider remains availabl
     assert.doesNotMatch(source, /Phantom \(Sui\)/);
 });
 
-test('Slush manual switching forces the wallet-native selector instead of a one-account dead end', () => {
+test('Slush manual switching forces the wallet-native selector while initial connect stays clean', () => {
     assert.match(source, /forceFreshConnect = walletKey\(name\)\.includes\('slush'\)/);
-    assert.match(source, /if \(!silent && forceFreshConnect && disconnectFeature\?\.disconnect\)/);
+    assert.match(source, /if \(!silent && forceFresh && forceFreshConnect && disconnectFeature\?\.disconnect\)/);
     assert.match(source, /if \(currentAdapter\.forceFreshConnect\)/);
-    assert.match(source, /await currentAdapter\.connect\(\{ silent: false \}\)/);
+    assert.match(source, /await currentAdapter\.connect\(\{ silent: false, forceFresh: true \}\)/);
 });
 
 test('shared sessions retry late wallet registration and react within the current page', () => {
@@ -58,3 +60,335 @@ test('shared sessions retry late wallet registration and react within the curren
     assert.match(source, /const delays = \[0, 600, 1500, 3500, 7000\]/);
     assert.match(source, /window\.addEventListener\('storage', handleStorage\)/);
 });
+
+function createConnectorHarness({ initialStorage = {}, mobile = false, href = 'https://alphacity.tech/staking/' } = {}) {
+    const listeners = new Map();
+    const storageMap = new Map(Object.entries(initialStorage));
+    const localStorage = {
+        getItem: (key) => (storageMap.has(key) ? storageMap.get(key) : null),
+        setItem: (key, value) => { storageMap.set(key, String(value)); },
+        removeItem: (key) => { storageMap.delete(key); },
+    };
+    const makeNode = (tag) => ({
+        tagName: String(tag).toUpperCase(),
+        children: [],
+        attributes: {},
+        classList: {
+            add() {},
+            remove() {},
+            toggle() {},
+        },
+        dataset: {},
+        style: {},
+        inert: false,
+        disabled: false,
+        textContent: '',
+        setAttribute(k, v) { this.attributes[k] = String(v); },
+        getAttribute(k) { return this.attributes[k] ?? null; },
+        removeAttribute(k) { delete this.attributes[k]; },
+        append(...items) { this.children.push(...items); },
+        replaceChildren(...items) { this.children = [...items]; },
+        addEventListener(type, fn) {
+            if (!this._handlers) this._handlers = new Map();
+            const list = this._handlers.get(type) || [];
+            list.push(fn);
+            this._handlers.set(type, list);
+        },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        remove() {},
+        focus() {},
+    });
+    const button = makeNode('button');
+    const head = makeNode('head');
+    const body = makeNode('body');
+    const document = {
+        documentElement: { dataset: {} },
+        head,
+        body,
+        activeElement: null,
+        getElementById: () => null,
+        querySelector: (selector) => (selector === '#connect-wallet-btn' ? button : null),
+        createElement: (tag) => makeNode(tag),
+        createElementNS: (_ns, tag) => makeNode(tag),
+    };
+    class CustomEventShim {
+        constructor(type, init = {}) {
+            this.type = type;
+            this.detail = init.detail;
+        }
+    }
+    const windowObj = {
+        document,
+        localStorage,
+        location: { href },
+        navigator: { userAgent: mobile ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile' : 'Mozilla/5.0 Chrome/130' },
+        matchMedia: () => ({ matches: mobile }),
+        CustomEvent: CustomEventShim,
+        HTMLElement: Object,
+        console,
+        setTimeout,
+        clearTimeout,
+        addEventListener(type, fn) {
+            const list = listeners.get(type) || [];
+            list.push(fn);
+            listeners.set(type, list);
+        },
+        removeEventListener(type, fn) {
+            const list = listeners.get(type) || [];
+            listeners.set(type, list.filter((item) => item !== fn));
+        },
+        dispatchEvent(event) {
+            const list = listeners.get(event.type) || [];
+            list.forEach((fn) => fn(event));
+            return true;
+        },
+    };
+    windowObj.window = windowObj;
+    vm.runInNewContext(source, windowObj, { filename: 'shared/wallet-connector.js' });
+
+    function registerStandardWallet(wallet) {
+        let unregister = () => {};
+        windowObj.dispatchEvent(new CustomEventShim('wallet-standard:register-wallet', {
+            detail(api) {
+                unregister = api.register(wallet);
+            },
+        }));
+        return unregister;
+    }
+
+    return { windowObj, button, storageMap, registerStandardWallet };
+}
+
+test('Slush initial manual connect does not disconnect first and does not double-prompt on rejection', async () => {
+    const { windowObj, button, registerStandardWallet } = createConnectorHarness();
+    let disconnectCalls = 0;
+    let connectCalls = 0;
+    let shouldReject = true;
+    const slush = {
+        id: 'com.mystenlabs.suiwallet',
+        name: 'Slush',
+        chains: ['sui:mainnet'],
+        accounts: [],
+        features: {
+            'standard:connect': {
+                async connect() {
+                    connectCalls += 1;
+                    if (shouldReject) throw new Error('User rejected the request');
+                    slush.accounts = [{ address: '0xslush1', chains: ['sui:mainnet'] }];
+                    return { accounts: slush.accounts };
+                },
+            },
+            'standard:disconnect': {
+                async disconnect() {
+                    disconnectCalls += 1;
+                    slush.accounts = [];
+                },
+            },
+        },
+    };
+    registerStandardWallet(slush);
+    const connector = windowObj.AlphaCityWalletConnector.create({ button });
+
+    await assert.rejects(() => connector.connect(), /User rejected/);
+    assert.equal(connectCalls, 1, 'must not retry connect after user rejection');
+    assert.equal(disconnectCalls, 0, 'initial connect must not revoke Slush authorization first');
+
+    shouldReject = false;
+    const session = await connector.connect();
+    assert.equal(session.address, '0xslush1');
+    assert.equal(connectCalls, 2);
+    assert.equal(disconnectCalls, 0);
+
+    await connector.switchAccount();
+    assert.equal(disconnectCalls, 1, 'explicit Switch Account on Slush forces fresh connect');
+    assert.equal(connectCalls, 3);
+    connector.destroy();
+});
+
+test('silent auto-reconnect uses pre-populated wallet.accounts and matches legacy Sui Wallet sessions to Slush', async () => {
+    const { windowObj, button, registerStandardWallet } = createConnectorHarness({
+        initialStorage: {
+            alphacity_wallet: JSON.stringify({ walletName: 'Sui Wallet', address: '0xslush-authorized' }),
+        },
+    });
+    let connectCalls = 0;
+    const slush = {
+        id: 'com.mystenlabs.suiwallet',
+        name: 'Slush',
+        chains: ['sui:mainnet'],
+        accounts: [{ address: '0xslush-authorized', chains: ['sui:mainnet'] }],
+        features: {
+            'standard:connect': {
+                async connect() {
+                    connectCalls += 1;
+                    throw new Error('silent connect should not be required when wallet.accounts is populated');
+                },
+            },
+        },
+    };
+    registerStandardWallet(slush);
+    const seen = [];
+    const connector = windowObj.AlphaCityWalletConnector.create({
+        button,
+        onChange: (session) => { if (session) seen.push(session); },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(connectCalls, 0);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].walletName, 'Slush');
+    assert.equal(seen[0].address, '0xslush-authorized');
+    assert.equal(connector.getConnection().wallet, slush);
+    connector.destroy();
+});
+
+test('native Slush extension overrides Slush web wallet and chain-only change events do not disconnect', async () => {
+    const { windowObj, button, registerStandardWallet } = createConnectorHarness();
+    let webConnects = 0;
+    let nativeConnects = 0;
+    let changeHandler = null;
+
+    const slushWeb = {
+        id: 'com.mystenlabs.suiwallet.web',
+        name: 'Slush',
+        chains: ['sui:mainnet'],
+        accounts: [],
+        features: {
+            'standard:connect': {
+                async connect() {
+                    webConnects += 1;
+                    return { accounts: [{ address: '0xweb', chains: ['sui:mainnet'] }] };
+                },
+            },
+        },
+    };
+    const slushExtension = {
+        id: 'com.mystenlabs.suiwallet',
+        name: 'Slush',
+        chains: ['sui:mainnet'],
+        accounts: [],
+        features: {
+            'standard:connect': {
+                async connect() {
+                    nativeConnects += 1;
+                    slushExtension.accounts = [{ address: '0xnative', chains: ['sui:mainnet'] }];
+                    return { accounts: slushExtension.accounts };
+                },
+            },
+            'standard:events': {
+                on(event, fn) {
+                    if (event === 'change') changeHandler = fn;
+                    return () => {};
+                },
+            },
+        },
+    };
+    registerStandardWallet(slushWeb);
+    registerStandardWallet(slushExtension);
+
+    const connector = windowObj.AlphaCityWalletConnector.create({ button });
+    const session = await connector.connect();
+    assert.equal(session.address, '0xnative');
+    assert.equal(nativeConnects, 1);
+    assert.equal(webConnects, 0);
+
+    // Emit a chain-only change event with empty accounts while wallet.accounts is still active
+    changeHandler({ chains: ['sui:mainnet'], accounts: [] });
+    assert.equal(connector.getSession()?.address, '0xnative');
+
+    // Emit an actual account switch
+    slushExtension.accounts = [{ address: '0xnative-2', chains: ['sui:mainnet'] }];
+    changeHandler({ accounts: slushExtension.accounts });
+    assert.equal(connector.getSession()?.address, '0xnative-2');
+    connector.destroy();
+});
+
+test('connector signs and executes via sui:signTransaction when sui:signAndExecuteTransaction is absent', async () => {
+    const { windowObj, button, registerStandardWallet } = createConnectorHarness();
+    let executedPayload = null;
+    windowObj.AlphaCitySui = {
+        async executeSignedTransaction(payload) {
+            executedPayload = payload;
+            return { digest: 'two-step-digest', effectsBcs: 'ZWZmZWN0' };
+        },
+    };
+    let reported = null;
+    const signOnlyWallet = {
+        name: 'SignOnlySui',
+        chains: ['sui:mainnet'],
+        accounts: [],
+        features: {
+            'standard:connect': {
+                async connect() {
+                    signOnlyWallet.accounts = [{ address: '0xsignonly', chains: ['sui:mainnet'] }];
+                    return { accounts: signOnlyWallet.accounts };
+                },
+            },
+            'sui:signTransaction': {
+                async signTransaction({ transaction, account, chain }) {
+                    assert.equal(transaction, 'mock-tx');
+                    assert.equal(account.address, '0xsignonly');
+                    assert.equal(chain, 'sui:mainnet');
+                    return { bytes: 'AQID', signature: 'c2ln' };
+                },
+            },
+            'sui:reportTransactionEffects': {
+                async reportTransactionEffects(input) { reported = input; },
+            },
+        },
+    };
+    registerStandardWallet(signOnlyWallet);
+    const connector = windowObj.AlphaCityWalletConnector.create({ button });
+    await connector.connect();
+    const result = await connector.signAndExecuteTransaction('mock-tx');
+    assert.equal(result.digest, 'two-step-digest');
+    assert.equal(executedPayload.bytes, 'AQID');
+    assert.equal(executedPayload.signature, 'c2ln');
+    assert.equal(reported.effects, 'ZWZmZWN0');
+    connector.destroy();
+});
+
+test('legacy Sui Wallet and standard Slush normalize into one slot so native Slush always wins', async () => {
+    const { windowObj, button, registerStandardWallet } = createConnectorHarness({
+        initialStorage: {
+            alphacity_wallet: JSON.stringify({ walletName: 'Slush', address: '0xstandard-slush' }),
+        },
+    });
+    let legacyConnects = 0;
+    let standardConnects = 0;
+    windowObj.suiWallet = {
+        async connect() {
+            legacyConnects += 1;
+            return { accounts: [{ address: '0xlegacy-sui-wallet' }] };
+        },
+    };
+    const standardSlush = {
+        id: 'com.mystenlabs.suiwallet',
+        name: 'Slush',
+        chains: ['sui:mainnet'],
+        accounts: [{ address: '0xstandard-slush', chains: ['sui:mainnet'] }],
+        features: {
+            'standard:connect': {
+                async connect() {
+                    standardConnects += 1;
+                    return { accounts: standardSlush.accounts };
+                },
+            },
+        },
+    };
+    registerStandardWallet(standardSlush);
+
+    const connector = windowObj.AlphaCityWalletConnector.create({ button });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(connector.getSession()?.address, '0xstandard-slush');
+    assert.equal(connector.getConnection()?.wallet, standardSlush);
+    assert.equal(legacyConnects, 0);
+
+    await connector.disconnect();
+    const manual = await connector.connect();
+    assert.equal(manual.address, '0xstandard-slush');
+    assert.equal(standardConnects, 1);
+    assert.equal(legacyConnects, 0);
+    connector.destroy();
+});
+
