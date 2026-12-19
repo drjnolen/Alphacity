@@ -6,34 +6,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Convert verified Sui token balances worth more than $0.01 into CITY or LOFI in one atomic transaction.">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
     <title>Alchemy - Turn wallet dust into gold</title>
     <script defer src="/shared/telemetry-config.js"></script>
     <script defer src="/shared/telemetry.js"></script>
 
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: { sans: ['Inter', 'sans-serif'] },
-                    colors: {
-                        'brand-primary': tailwind.colors.blue[500],
-                        'brand-primary-hover': tailwind.colors.blue[400],
-                        'brand-secondary': tailwind.colors.yellow[400],
-                        'brand-secondary-hover': tailwind.colors.yellow[300],
-                        'dark-bg': '#111827',
-                        'dark-card': '#1F2937',
-                        'dark-text': '#E5E7EB',
-                        'dark-text-secondary': '#9CA3AF',
-                    },
-                },
-            },
-        };
-    </script>
-
+    <link rel="preconnect" href="https://fullnode.mainnet.sui.io" crossorigin>
+    <link rel="preconnect" href="https://graphql.mainnet.sui.io" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/shared/tailwind.css">
 
     <style>
         ::-webkit-scrollbar { width: 8px; }
@@ -64,7 +48,6 @@
         @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
     </style>
 
-    <script>window.global = window;</script>
     <script src="/shared/wallet-sync.js" defer></script>
     <script src="/shared/wallet-connector.js" defer></script>
     <script src="/shared/sui-client.js" defer></script>

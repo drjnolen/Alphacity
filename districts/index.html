@@ -5,39 +5,17 @@
     <link rel="apple-touch-icon" href="https://i.postimg.cc/9QgzZr7t/wd-1CLt-O-400x400.jpg">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Explore Alpha City District Champions, live Sui staking leaderboards, and district lore.">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
     <title>District Champions - Alpha City</title>
     <script defer src="/shared/telemetry-config.js"></script>
     <script defer src="/shared/telemetry.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
     <script src="/shared/sui-client.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                    },
-                    colors: {
-                        'brand-primary': tailwind.colors.blue[500],
-                        'brand-primary-hover': tailwind.colors.blue[400],
-                        'brand-secondary': tailwind.colors.yellow[400],
-                        'brand-secondary-hover': tailwind.colors.yellow[300],
-                        'dark-bg': '#111827',
-                        'dark-card': '#1F2937',
-                        'dark-text': '#E5E7EB',
-                        'dark-text-secondary': '#9CA3AF',
-                    },
-                    animation: {
-                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-                    }
-                },
-            },
-        }
-    </script>
+    <link rel="stylesheet" href="/shared/tailwind.css">
     <style>
         ::-webkit-scrollbar { width: 8px; }
         ::-webkit-scrollbar-track { background: #1F2937; }
@@ -93,6 +71,8 @@
                         src="https://i.postimg.cc/yN434Tqj/City-Banner-Shorter.jpg"
                         alt="Alpha City Districts Banner"
                         class="w-full h-auto object-cover"
+                        decoding="async"
+                        fetchpriority="high"
                     />
                 </div>
             </div>
@@ -343,7 +323,7 @@
                 return '<div class="district-card glass-panel rounded-2xl overflow-hidden ' + colors.border + '">'
                     /* District image */
                     + '<div class="relative h-32 overflow-hidden bg-gradient-to-br ' + colors.bg + ' to-transparent">'
-                    +   '<img src="' + district.image + '" alt="' + district.name + '" class="w-full h-full object-cover" onerror="this.style.display=\'none\'" />'
+                    +   '<img src="' + district.image + '" alt="' + district.name + '" loading="lazy" decoding="async" class="w-full h-full object-cover" onerror="this.style.display=\'none\'" />'
                     +   '<span class="absolute top-3 right-3 text-[10px] px-2 py-0.5 rounded border font-bold uppercase tracking-wide ' + colors.badge + '">District ' + (dIdx + 1) + '</span>'
                     + '</div>'
                     /* District header */
@@ -372,7 +352,7 @@
                 const colors = ACCENT_MAP[d.accent] || ACCENT_MAP.gray;
                 return '<div class="district-card glass-panel rounded-2xl overflow-hidden ' + colors.border + '">'
                     + '<div class="relative h-32 overflow-hidden bg-gradient-to-br ' + colors.bg + ' to-transparent">'
-                    +   '<img src="' + d.image + '" alt="' + d.name + '" class="w-full h-full object-cover" onerror="this.style.display=\'none\'" />'
+                    +   '<img src="' + d.image + '" alt="' + d.name + '" loading="lazy" decoding="async" class="w-full h-full object-cover" onerror="this.style.display=\'none\'" />'
                     + '</div>'
                     + '<div class="p-5">'
                     +   '<h2 class="text-lg font-bold ' + colors.text + ' mb-4">' + d.name + '</h2>'

@@ -1,0 +1,17 @@
+@import './tailwind-compat.css';
+@import 'tailwindcss/utilities.css' source(none);
+@config '../tailwind.config.cjs';
+@source '../index.html';
+@source '../staking/index.html';
+@source '../staking/app.js';
+@source '../staking/citizens-preview.js';
+@source '../staking/transaction-confirmation.js';
+@source '../swap/index.html';
+@source '../airdrop/index.html';
+@source '../alchemy/index.html';
+@source '../alchemy/app-source.js';
+@source '../tools/index.html';
+@source '../districts/index.html';
+@source '../venture/index.html';
+@source './tools-gate.js';
+@source './wallet-connector.js';
