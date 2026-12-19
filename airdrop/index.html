@@ -5,14 +5,15 @@
     <link rel="apple-touch-icon" href="https://i.postimg.cc/9QgzZr7t/wd-1CLt-O-400x400.jpg">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Batch distribute Sui tokens and NFTs to holder snapshots or custom CSV recipient lists.">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
     <title>Airdrop Tool - Alpha City (Admin)</title>
     <script defer src="/shared/telemetry-config.js"></script>
     <script defer src="/shared/telemetry.js"></script>
-    <!-- Load Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fullnode.mainnet.sui.io" crossorigin>
+    <link rel="preconnect" href="https://graphql.mainnet.sui.io" crossorigin>
 
-    <!-- Fix for SUI SDK globals -->
-    <script>window.global = window;</script>
     <!-- Shared wallet connection sync -->
     <script src="/shared/wallet-sync.js"></script>
     <script src="/shared/wallet-connector.js"></script>
@@ -25,29 +26,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: { sans: ['Inter', 'sans-serif'] },
-                    colors: {
-                        'brand-primary':         tailwind.colors.blue[500],
-                        'brand-primary-hover':   tailwind.colors.blue[400],
-                        'brand-secondary':       tailwind.colors.yellow[400],
-                        'brand-secondary-hover': tailwind.colors.yellow[300],
-                        'dark-bg':               '#111827',
-                        'dark-card':             '#1F2937',
-                        'dark-text':             '#E5E7EB',
-                        'dark-text-secondary':   '#9CA3AF',
-                    },
-                    animation: {
-                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-                    }
-                },
-            },
-        }
-    </script>
+    <link rel="stylesheet" href="/shared/tailwind.css">
 
     <style>
         ::-webkit-scrollbar { width: 8px; }
@@ -76,12 +55,6 @@
         }
         .animate-fade-in { animation: fade-in 0.3s ease-out forwards; }
     </style>
-
-    <script type="module">
-        window._suiTxReady = import('https://esm.sh/@mysten/sui@1.25.0/transactions')
-            .then(mod => { window._SuiTransaction = mod.Transaction; return mod; })
-            .catch(err => { console.warn('[airdrop] Could not load @mysten/sui Transaction:', err); return null; });
-    </script>
 </head>
 <body class="bg-dark-bg text-dark-text font-sans antialiased min-h-screen flex flex-col">
 
@@ -1763,20 +1736,32 @@
         status.classList.remove('hidden');
         clearBtn.classList.remove('hidden');
 
-        const rows = customCsvRecipients.slice(0, 5).map(entry => `
-            <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-3 font-mono text-[11px] text-dark-text-secondary">
-                <span class="truncate">${entry.address}</span>
-                <span class="text-white">${entry.amountText}</span>
-            </div>
-        `).join('');
+        preview.textContent = '';
+        const header = document.createElement('div');
+        header.className = 'flex items-center justify-between gap-3 mb-2';
+        const headingLabel = document.createElement('span');
+        headingLabel.className = 'text-[11px] font-semibold uppercase tracking-wide text-dark-text-secondary';
+        headingLabel.textContent = 'Preview';
+        const countLabel = document.createElement('span');
+        countLabel.className = 'text-[11px] text-dark-text-secondary';
+        countLabel.textContent = `Showing ${Math.min(5, customCsvRecipients.length)} of ${customCsvRecipients.length}`;
+        header.append(headingLabel, countLabel);
 
-        preview.innerHTML = `
-            <div class="flex items-center justify-between gap-3 mb-2">
-                <span class="text-[11px] font-semibold uppercase tracking-wide text-dark-text-secondary">Preview</span>
-                <span class="text-[11px] text-dark-text-secondary">Showing ${Math.min(5, customCsvRecipients.length)} of ${customCsvRecipients.length}</span>
-            </div>
-            <div class="space-y-1">${rows}</div>
-        `;
+        const list = document.createElement('div');
+        list.className = 'space-y-1';
+        customCsvRecipients.slice(0, 5).forEach(entry => {
+            const row = document.createElement('div');
+            row.className = 'grid grid-cols-[minmax(0,1fr)_auto] gap-3 font-mono text-[11px] text-dark-text-secondary';
+            const addrEl = document.createElement('span');
+            addrEl.className = 'truncate';
+            addrEl.textContent = String(entry.address || '');
+            const amtEl = document.createElement('span');
+            amtEl.className = 'text-white';
+            amtEl.textContent = String(entry.amountText || '');
+            row.append(addrEl, amtEl);
+            list.appendChild(row);
+        });
+        preview.append(header, list);
         preview.classList.remove('hidden');
     }
 
@@ -2190,26 +2175,64 @@
             return;
         }
         
+        const NFT_PLACEHOLDER_IMG = 'https://placehold.co/100x100/1F2937/4B5563?text=NFT';
+        const safeNftImageUrl = (rawUrl) => {
+            try {
+                const parsed = new URL(String(rawUrl || ''));
+                return (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : NFT_PLACEHOLDER_IMG;
+            } catch (_) {
+                return NFT_PLACEHOLDER_IMG;
+            }
+        };
+
         filteredNfts.forEach(nft => {
             const isSelected = selectedNftIds.has(nft.objectId);
             const card = document.createElement('div');
             card.className = `relative p-2 rounded-xl bg-dark-bg border transition-all cursor-pointer select-none group flex flex-col items-center text-center ${isSelected ? 'border-brand-primary bg-brand-primary/5' : 'border-gray-800 hover:border-gray-700'}`;
-            
+
             const truncId = nft.objectId.slice(0, 6) + '…' + nft.objectId.slice(-4);
-            
-            card.innerHTML = `
-                <div class="relative w-full aspect-square rounded-lg overflow-hidden bg-gray-900 border border-gray-800/80 mb-2">
-                    <img src="${nft.imageUrl}" alt="${nft.name}" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/100x100/1F2937/4B5563?text=NFT'">
-                    <div class="absolute top-1 right-1 w-4 h-4 rounded border flex items-center justify-center transition-all ${isSelected ? 'bg-brand-primary border-brand-primary text-white' : 'bg-dark-bg/85 border-gray-700 text-transparent'}">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
-                            <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
-                        </svg>
-                    </div>
-                </div>
-                <div class="w-full truncate text-[11px] font-bold text-white mb-0.5 leading-tight">${nft.name}</div>
-                <div class="text-[9px] text-dark-text-secondary font-mono">${truncId}</div>
-            `;
-            
+            const safeName = String(nft.name || 'Unnamed NFT');
+
+            const imgWrap = document.createElement('div');
+            imgWrap.className = 'relative w-full aspect-square rounded-lg overflow-hidden bg-gray-900 border border-gray-800/80 mb-2';
+
+            const img = document.createElement('img');
+            img.src = safeNftImageUrl(nft.imageUrl);
+            img.alt = safeName;
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            img.referrerPolicy = 'no-referrer';
+            img.className = 'w-full h-full object-cover';
+            img.addEventListener('error', () => {
+                if (img.src !== NFT_PLACEHOLDER_IMG) img.src = NFT_PLACEHOLDER_IMG;
+            }, { once: true });
+
+            const badge = document.createElement('div');
+            badge.className = `absolute top-1 right-1 w-4 h-4 rounded border flex items-center justify-center transition-all ${isSelected ? 'bg-brand-primary border-brand-primary text-white' : 'bg-dark-bg/85 border-gray-700 text-transparent'}`;
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('class', 'h-3 w-3');
+            svg.setAttribute('viewBox', '0 0 20 20');
+            svg.setAttribute('fill', 'currentColor');
+            svg.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            path.setAttribute('fill-rule', 'evenodd');
+            path.setAttribute('clip-rule', 'evenodd');
+            path.setAttribute('d', 'M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z');
+            svg.appendChild(path);
+            badge.appendChild(svg);
+
+            imgWrap.append(img, badge);
+
+            const nameEl = document.createElement('div');
+            nameEl.className = 'w-full truncate text-[11px] font-bold text-white mb-0.5 leading-tight';
+            nameEl.textContent = safeName;
+
+            const idEl = document.createElement('div');
+            idEl.className = 'text-[9px] text-dark-text-secondary font-mono';
+            idEl.textContent = truncId;
+
+            card.append(imgWrap, nameEl, idEl);
+
             card.addEventListener('click', () => {
                 if (selectedNftIds.has(nft.objectId)) {
                     selectedNftIds.delete(nft.objectId);
@@ -2220,7 +2243,7 @@
                 updateSummary();
                 updateExecuteBtn();
             });
-            
+
             grid.appendChild(card);
         });
         
@@ -2306,6 +2329,7 @@
             return;
         }
 
+        const expectedAddress = connectedAddress;
         const btn = document.getElementById('execute-btn');
         btn.disabled  = true;
         btn.textContent = 'Building transaction…';
@@ -2322,12 +2346,8 @@
         if (progressSubtext) progressSubtext.textContent = `Processed 0/${recipients.length} recipients`;
 
         try {
-            // Load @mysten/sui Transaction
-            let Transaction = window._SuiTransaction;
-            if (!Transaction && window._suiTxReady) {
-                const mod = await window._suiTxReady;
-                Transaction = mod?.Transaction;
-            }
+            // Load locally bundled @mysten/sui Transaction
+            const Transaction = window.AlphaCitySui?.Transaction;
             if (!Transaction) throw new Error('@mysten/sui SDK not loaded — please refresh and try again.');
 
             if (airdropMode === 'nfts') {
@@ -2347,7 +2367,7 @@
                     showStatus(`Batch ${batchIndex + 1} of ${batches.length}: preparing ${batch.length} NFT transfers…`, 'info');
 
                     const tx = new Transaction();
-                    tx.setSender(connectedAddress);
+                    tx.setSender(expectedAddress);
 
                     batch.forEach((addr, idx) => {
                         const globalIdx = batchIndex * AIRDROP_BATCH_SIZE + idx;
@@ -2358,7 +2378,7 @@
                     btn.textContent = `Confirm batch ${batchIndex + 1}/${batches.length}…`;
                     showStatus(`Batch ${batchIndex + 1} of ${batches.length}: confirm NFT transfers in wallet…`, 'info');
 
-                    const txResult = await signAndExecuteTx(tx);
+                    const txResult = await signAndExecuteTx(tx, expectedAddress);
                     const digest = txResult?.digest
                                 ?? txResult?.certificate?.transactionDigest
                                 ?? txResult?.effects?.transactionDigest;
@@ -2406,7 +2426,7 @@
 
             showStatus('Checking wallet balance…', 'info');
 
-            const totalBalance = await fetchCoinBalance(connectedAddress, coinType);
+            const totalBalance = await fetchCoinBalance(expectedAddress, coinType);
             const totalNeeded  = amountEntries.reduce((sum, entry) => sum + entry.amountAtomic, 0n);
             if (totalBalance < totalNeeded) {
                 const sym = getTokenSymbol();
@@ -2427,12 +2447,12 @@
 
                 let coins = [];
                 if (coinType !== SUI_TYPE) {
-                    coins = await fetchAllCoins(connectedAddress, coinType);
+                    coins = await fetchAllCoins(expectedAddress, coinType);
                     if (coins.length === 0) throw new Error(`No ${getTokenSymbol()} coins found in your wallet.`);
                 }
 
                 const tx = new Transaction();
-                tx.setSender(connectedAddress);
+                tx.setSender(expectedAddress);
 
                 const splitAmounts = batch.map(entry => entry.amountAtomic);
                 let splitCoins;
@@ -2454,7 +2474,7 @@
                 btn.textContent = `Confirm batch ${batchIndex + 1}/${batches.length}…`;
                 showStatus(`Batch ${batchIndex + 1} of ${batches.length}: confirm in your wallet…`, 'info');
 
-                const txResult = await signAndExecuteTx(tx);
+                const txResult = await signAndExecuteTx(tx, expectedAddress);
                 const digest = txResult?.digest
                             ?? txResult?.certificate?.transactionDigest
                             ?? txResult?.effects?.transactionDigest;
@@ -2499,9 +2519,13 @@
     // ================================================================
     // TRANSACTION SIGNING (same pattern as swap page)
     // ================================================================
-    async function signAndExecuteTx(txb) {
-        if (!walletConnector || !connectedAddress) throw new Error('Wallet disconnected');
-        txb.setSender(connectedAddress);
+    async function signAndExecuteTx(txb, expectedAddress) {
+        const activeSession = walletConnector?.getSession?.();
+        if (!walletConnector || !connectedAddress || !activeSession?.address
+            || (expectedAddress && (connectedAddress !== expectedAddress || activeSession.address !== expectedAddress))) {
+            throw new Error('Wallet changed while preparing this airdrop. Please try again.');
+        }
+        txb.setSender(expectedAddress || connectedAddress);
         return walletConnector.signAndExecuteTransaction(txb);
     }
 

@@ -5,14 +5,15 @@
     <link rel="apple-touch-icon" href="https://i.postimg.cc/9QgzZr7t/wd-1CLt-O-400x400.jpg">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Swap SUI for $CITY directly on Sui Mainnet with multi-DEX quote comparison and wallet integration.">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
     <title>Buy $CITY - Alpha City DEX Aggregator</title>
     <script defer src="/shared/telemetry-config.js"></script>
     <script defer src="/shared/telemetry.js"></script>
-    <!-- Load Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fullnode.mainnet.sui.io" crossorigin>
+    <link rel="preconnect" href="https://graphql.mainnet.sui.io" crossorigin>
 
-    <!-- Fix for SUI SDK globals -->
-    <script>window.global = window;</script>
     <!-- Shared wallet connection sync -->
     <script src="/shared/wallet-sync.js"></script>
     <script src="/shared/wallet-connector.js"></script>
@@ -22,29 +23,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: { sans: ['Inter', 'sans-serif'] },
-                    colors: {
-                        'brand-primary':          tailwind.colors.blue[500],
-                        'brand-primary-hover':    tailwind.colors.blue[400],
-                        'brand-secondary':        tailwind.colors.yellow[400],
-                        'brand-secondary-hover':  tailwind.colors.yellow[300],
-                        'dark-bg':                '#111827',
-                        'dark-card':              '#1F2937',
-                        'dark-text':              '#E5E7EB',
-                        'dark-text-secondary':    '#9CA3AF',
-                    },
-                    animation: {
-                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
-                    }
-                },
-            },
-        }
-    </script>
+    <link rel="stylesheet" href="/shared/tailwind.css">
 
     <style>
         ::-webkit-scrollbar { width: 8px; }
@@ -74,25 +53,6 @@
         @keyframes spin { to { transform: rotate(360deg); } }
         .spin { animation: spin 1s linear infinite; }
     </style>
-
-    <!--
-        Pre-load @mysten/sui Transaction from CDN. The swap execution path uses
-        the Aftermath Finance REST API to build the transaction server-side.
-        If that fails, the user sees an in-page error with a link to complete
-        the swap on 7k.ag.
-    -->
-    <script type="module">
-        // ── 1. Load @mysten/sui Transaction ──
-        window._suiTxReady = import('https://esm.sh/@mysten/sui@1.25.0/transactions')
-            .then(mod => {
-                window._SuiTransaction = mod.Transaction;
-                return mod;
-            })
-            .catch(err => {
-                console.warn('[swap] Could not load @mysten/sui Transaction:', err);
-                return null;
-            });
-    </script>
 </head>
 <body class="bg-dark-bg text-dark-text font-sans antialiased min-h-screen flex flex-col">
 
@@ -839,13 +799,15 @@
     }
 
     // ── Sign & execute a transaction (Transaction object or base64 bytes) ──
-    async function signAndExecuteTx(txOrBytes) {
-        let Transaction = window._SuiTransaction;
-        if (!Transaction && window._suiTxReady) {
-            const mod = await window._suiTxReady;
-            Transaction = mod?.Transaction;
-        }
+    async function signAndExecuteTx(txOrBytes, expectedAddress) {
+        const Transaction = window.AlphaCitySui?.Transaction;
         if (!Transaction) throw new Error('SUI SDK not loaded — please refresh and try again');
+
+        const activeSession = walletConnector?.getSession?.();
+        if (!walletConnector || !connectedAddress || !activeSession?.address
+            || (expectedAddress && (connectedAddress !== expectedAddress || activeSession.address !== expectedAddress))) {
+            throw new Error('Wallet changed while preparing this swap. Please try again.');
+        }
 
         // If we received base64 bytes (from Aftermath API), deserialize first.
         // setSender is safe to call even if the tx already has a sender set —
@@ -853,9 +815,8 @@
         const txb = (typeof txOrBytes === 'string')
             ? Transaction.from(txOrBytes)
             : txOrBytes;
-        txb.setSender(connectedAddress);
+        txb.setSender(expectedAddress || connectedAddress);
 
-        if (!walletConnector || !connectedAddress) throw new Error('Wallet disconnected');
         return walletConnector.signAndExecuteTransaction(txb);
     }
 
@@ -864,6 +825,7 @@
         const amtSui = parseFloat(document.getElementById('amount-in').value) || 0;
         if (amtSui <= 0) return;
 
+        const expectedAddress = connectedAddress;
         const swapBtn        = document.getElementById('swap-btn');
         swapBtn.disabled     = true;
         swapBtn.textContent  = 'Preparing swap…';
@@ -872,14 +834,14 @@
             const amountInMist = BigInt(Math.round(amtSui * 1e9));
             showStatus('Preparing swap via Aftermath…', 'info');
             swapBtn.textContent = 'Building transaction…';
-            const txOrBytes = await buildSwapViaAftermath(amountInMist, connectedAddress);
+            const txOrBytes = await buildSwapViaAftermath(amountInMist, expectedAddress);
             console.log('[swap] Aftermath transaction built successfully');
 
             // ── Sign and execute ──
             showStatus('Please confirm in your wallet…', 'info');
             swapBtn.textContent = 'Confirm in wallet…';
 
-            const txResult = await signAndExecuteTx(txOrBytes);
+            const txResult = await signAndExecuteTx(txOrBytes, expectedAddress);
 
             // ── Extract digest from result ──
             const digest = txResult?.digest
@@ -895,8 +857,13 @@
                 document.getElementById('price-impact-label').textContent = '';
                 resetDexRows('Enter amount');
                 document.getElementById('dex-comparison-amount').textContent = '';
-                fetchSuiBalance(connectedAddress)
-                    .then(b => { suiBalance = b; updateBalanceDisplay(); })
+                fetchSuiBalance(expectedAddress)
+                    .then(b => {
+                        if (connectedAddress === expectedAddress) {
+                            suiBalance = b;
+                            updateBalanceDisplay();
+                        }
+                    })
                     .catch(() => {});
             } else {
                 showStatus('Transaction submitted. Check your wallet for confirmation.', 'info');
@@ -930,9 +897,12 @@
     }
 
     function escapeHtml(s) {
-        const div = document.createElement('div');
-        div.appendChild(document.createTextNode(String(s || '')));
-        return div.innerHTML;
+        return String(s ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     // ================================================================

@@ -8,9 +8,13 @@
     <meta name="description" content="A daily SUI intelligence dashboard for portfolio monitoring, market research, alerts, news, weather, habits, and notes.">
     <meta name="theme-color" content="#111827">
     <meta name="color-scheme" content="dark">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
     <title>CITY Intelligence Terminal - Alpha City</title>
     <script defer src="/shared/telemetry-config.js"></script>
     <script defer src="/shared/telemetry.js"></script>
+    <link rel="preconnect" href="https://fullnode.mainnet.sui.io" crossorigin>
+    <link rel="preconnect" href="https://graphql.mainnet.sui.io" crossorigin>
     <link rel="stylesheet" href="/intel/tailwind.css">
 
     <!-- Prevent gated content from flashing while deferred access checks run. -->
@@ -1678,10 +1682,10 @@
             return `
                 <div class="flex justify-between items-center text-xs py-1.5 border-b border-gray-800/60 last:border-0">
                     <div class="flex flex-col">
-                        <span class="font-medium ${isCity ? 'text-brand-secondary' : 'text-dark-text-secondary'}">${sym}</span>
-                        <span class="text-[10px] text-gray-500">${valUsdText}</span>
+                        <span class="font-medium ${isCity ? 'text-brand-secondary' : 'text-dark-text-secondary'}">${escHtml(sym)}</span>
+                        <span class="text-[10px] text-gray-500">${escHtml(valUsdText)}</span>
                     </div>
-                    <span class="text-white font-mono">${amt}</span>
+                    <span class="text-white font-mono">${escHtml(amt)}</span>
                 </div>`;
         }).join('');
     }
@@ -1727,13 +1731,14 @@
 
             feedEl.innerHTML = userTxs.map(tx => {
                 const timeStr = timeAgo(tx.timestamp);
+                const digest = String(tx.digest || '');
                 
                 let balanceHtml = '';
                 if (tx.balanceChanges.length > 0) {
                     balanceHtml = tx.balanceChanges.map(c => {
                         const isNeg = c.amount < 0n;
                         const badgeColor = isNeg ? 'text-red-400' : 'text-green-400';
-                        return `<span class="font-mono ${badgeColor} text-[10px] font-bold bg-dark-bg/85 px-1.5 py-0.5 rounded border border-gray-800">${c.formatted} ${c.coinSymbol}</span>`;
+                        return `<span class="font-mono ${badgeColor} text-[10px] font-bold bg-dark-bg/85 px-1.5 py-0.5 rounded border border-gray-800">${escHtml(c.formatted)} ${escHtml(c.coinSymbol)}</span>`;
                     }).join(' ');
                 } else {
                     balanceHtml = `<span class="text-gray-500 text-[10px] italic">Contract Call / No Asset Change</span>`;
@@ -1742,9 +1747,9 @@
                 return `
                     <div class="p-2 rounded-lg bg-dark-bg/40 border border-gray-800/60 space-y-1">
                         <div class="flex items-center justify-between text-[10px]">
-                            <span class="font-bold font-mono text-gray-500">${timeStr}</span>
-                            <a href="https://suiscan.xyz/mainnet/tx/${tx.digest}" target="_blank" rel="noopener noreferrer" class="text-[9px] text-brand-secondary hover:underline font-mono">
-                                ${tx.digest.slice(0, 8)}... ↗
+                            <span class="font-bold font-mono text-gray-500">${escHtml(timeStr)}</span>
+                            <a href="https://suiscan.xyz/mainnet/tx/${encodeURIComponent(digest)}" target="_blank" rel="noopener noreferrer" class="text-[9px] text-brand-secondary hover:underline font-mono">
+                                ${escHtml(digest.slice(0, 8))}... ↗
                             </a>
                         </div>
                         <div class="flex flex-wrap gap-1 pt-0.5 border-t border-gray-800/40">
@@ -2491,9 +2496,12 @@ Return ONLY a valid JSON object with two string keys:
     }
 
     function escHtml(str) {
-        const d = document.createElement('div');
-        d.textContent = str || '';
-        return d.innerHTML;
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function safeExternalUrl(value) {
@@ -3806,6 +3814,16 @@ Return ONLY a valid JSON object with two string keys:
     function renderWhaleBadges() {
         const badgesEl = document.getElementById('whale-badges');
         if (!badgesEl) return;
+
+        if (!badgesEl.dataset.removeBound) {
+            badgesEl.dataset.removeBound = '1';
+            badgesEl.addEventListener('click', (event) => {
+                const btn = event.target.closest('button[data-remove-whale]');
+                if (!btn) return;
+                const address = btn.getAttribute('data-remove-whale');
+                if (address) window.deleteWhaleAddress(address);
+            });
+        }
         
         const list = loadTrackedWhales();
         if (list.length === 0) {
@@ -3816,8 +3834,8 @@ Return ONLY a valid JSON object with two string keys:
         badgesEl.innerHTML = list.map(w => `
             <span class="inline-flex items-center gap-1 bg-dark-card border border-gray-800/80 px-2 py-0.5 rounded text-[10px] text-white">
                 <span class="font-bold">${escHtml(w.name)}</span>
-                <span class="text-gray-500 font-mono text-[9px]">(${shortAddr(w.address)})</span>
-                <button class="text-red-400 hover:text-red-300 font-bold ml-1 cursor-pointer" onclick="deleteWhaleAddress('${escHtml(w.address)}')">✕</button>
+                <span class="text-gray-500 font-mono text-[9px]">(${escHtml(shortAddr(w.address))})</span>
+                <button type="button" class="text-red-400 hover:text-red-300 font-bold ml-1 cursor-pointer" data-remove-whale="${escHtml(w.address)}" aria-label="Remove tracked address">✕</button>
             </span>
         `).join('');
     }

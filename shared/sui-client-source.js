@@ -900,6 +900,7 @@ export function createSuiDataLayer(config = {}) {
                 effectsBcs,
             };
         },
+        Transaction,
         grpcClient: grpc,
         transport: 'grpc+graphql',
         version: '2',

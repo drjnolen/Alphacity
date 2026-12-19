@@ -11,7 +11,7 @@ Run `npm test`, `npm run test:climb`, `npm audit --audit-level=high`, and
 
 ## CSS tooling
 
-The Intel, Paylink, and Launchpad stylesheets use the pinned Tailwind 4 PostCSS
+The shared site, Intel, Paylink, and Launchpad stylesheets use the pinned Tailwind 4 PostCSS
 compiler through `scripts/build-css.mjs`. The one-shot build avoids the Tailwind
 CLI's file-watcher dependency tree. Each `tailwind.input.css` declares its own
 explicit `@source` paths, including pages in subdirectories and scripts that
@@ -23,7 +23,7 @@ extensions still live in the corresponding `tailwind.config.cjs` files.
 MIT license. These are static CSS, not a vendored copy of the vulnerable v3
 compiler or its dependencies. The imports intentionally remain unlayered to
 preserve precedence with existing page styles. Rebuild and commit the generated
-`intel/tailwind.css`, `pay/tailwind.css`, and `launchpad/tailwind.css` after changes.
+`shared/tailwind.css`, `intel/tailwind.css`, `pay/tailwind.css`, and `launchpad/tailwind.css` after changes.
 The compiler targets modern browsers (Safari 16.4+, Chrome 111+, Firefox 128+),
 as Climb's existing Tailwind 4 build already does.
 

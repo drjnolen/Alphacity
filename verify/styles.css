@@ -331,10 +331,17 @@ button:disabled { opacity: .5; cursor: default; }
   color: #fff;
   text-align: left;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-decoration: none;
+  box-sizing: border-box;
 }
 .ac-wallet-choice:hover,
 .ac-wallet-choice:focus-visible { border-color: var(--blue); background: rgba(59, 130, 246, .09); }
-.ac-wallet-cancel { margin-top: 16px; color: var(--muted); text-align: center; }
+.ac-wallet-choice-meta { color: var(--muted); font-size: 12px; font-weight: 500; }
+.ac-wallet-cancel { margin-top: 16px; color: var(--muted); justify-content: center; text-align: center; }
 .ac-wallet-cancel:hover,
 .ac-wallet-cancel:focus-visible { border-color: #6b7280; background: rgba(75, 85, 99, .2); color: #fff; }
 .ac-wallet-choice:focus-visible,

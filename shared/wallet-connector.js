@@ -64,11 +64,18 @@
         }
     }
 
+    function isValidSuiAddress(value) {
+        return typeof value === 'string' && /^0x[0-9a-f]{1,64}$/i.test(value.trim());
+    }
+
     function slushDeepLinkUrl() {
         try {
             const href = typeof window !== 'undefined' ? String(window.location?.href || '') : '';
-            if (!/^https?:\/\//i.test(href)) return '';
-            return `https://my.slush.app/browse/${href}`;
+            if (!href) return '';
+            const parsed = new URL(href);
+            const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+            if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocal)) return '';
+            return `https://my.slush.app/browse/${parsed.href}`;
         } catch (_) {
             return '';
         }
@@ -89,22 +96,23 @@
     function readSession() {
         try {
             const parsed = JSON.parse(localStorage.getItem(CANONICAL_KEY) || 'null');
-            if (!parsed?.walletName || !parsed?.address) return null;
-            return { walletName: canonicalWalletName(parsed.walletName), address: parsed.address };
+            if (!parsed?.walletName || !isValidSuiAddress(parsed?.address)) return null;
+            return { walletName: canonicalWalletName(parsed.walletName), address: parsed.address.trim() };
         } catch (_) {
             return null;
         }
     }
 
     function writeSession(walletName, address) {
-        const nextSession = { walletName: canonicalWalletName(walletName), address };
-        localStorage.setItem(CANONICAL_KEY, JSON.stringify(nextSession));
-        window.dispatchEvent(new CustomEvent('alphacity-wallet-change', { detail: nextSession }));
+        if (!walletName || !isValidSuiAddress(address)) return;
+        const nextSession = { walletName: canonicalWalletName(walletName), address: address.trim() };
+        try { localStorage.setItem(CANONICAL_KEY, JSON.stringify(nextSession)); } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent('alphacity-wallet-change', { detail: nextSession })); } catch (_) {}
     }
 
     function clearSession() {
-        localStorage.removeItem(CANONICAL_KEY);
-        window.dispatchEvent(new CustomEvent('alphacity-wallet-change', { detail: null }));
+        try { localStorage.removeItem(CANONICAL_KEY); } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent('alphacity-wallet-change', { detail: null })); } catch (_) {}
     }
 
     function notifyRegistryListeners() {
@@ -965,7 +973,12 @@
             let nextSession = null;
             try {
                 const parsed = JSON.parse(event.newValue || 'null');
-                if (parsed?.walletName && parsed?.address) nextSession = parsed;
+                if (parsed?.walletName && isValidSuiAddress(parsed?.address)) {
+                    nextSession = {
+                        walletName: canonicalWalletName(parsed.walletName),
+                        address: parsed.address.trim(),
+                    };
+                }
             } catch (_) {}
             handleExternalSession(nextSession);
         }

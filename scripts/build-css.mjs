@@ -4,8 +4,8 @@ import postcss from 'postcss';
 import tailwind from '@tailwindcss/postcss';
 
 const directory = process.argv[2];
-if (!['intel', 'pay', 'launchpad'].includes(directory)) {
-    throw new Error('Usage: node scripts/build-css.mjs <intel|pay|launchpad>');
+if (!['shared', 'intel', 'pay', 'launchpad'].includes(directory)) {
+    throw new Error('Usage: node scripts/build-css.mjs <shared|intel|pay|launchpad>');
 }
 const from = resolve(directory, 'tailwind.input.css');
 const to = resolve(directory, 'tailwind.css');

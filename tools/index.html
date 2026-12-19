@@ -7,10 +7,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ecosystem Tools Portal - Alpha City</title>
     <meta name="description" content="Explore Alpha City tools for Sui intelligence, wallet cleanup, vesting, airdrops, payments, staking, and NFT launches.">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
     <script defer src="/shared/telemetry-config.js"></script>
     <script defer src="/shared/telemetry.js"></script>
-    <!-- Load Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
 
     <!-- Shared wallet connection sync and tools gating -->
     <script src="/shared/wallet-sync.js"></script>
@@ -22,28 +22,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                    },
-                    colors: {
-                        'brand-primary': tailwind.colors.blue[500],
-                        'brand-primary-hover': tailwind.colors.blue[400],
-                        'brand-secondary': tailwind.colors.yellow[400],
-                        'brand-secondary-hover': tailwind.colors.yellow[300],
-                        'dark-bg': '#111827',
-                        'dark-card': '#1F2937',
-                        'dark-text': '#E5E7EB',
-                        'dark-text-secondary': '#9CA3AF',
-                    }
-                },
-            },
-        }
-    </script>
+    <link rel="stylesheet" href="/shared/tailwind.css">
 
     <style>
         ::-webkit-scrollbar { width: 8px; }

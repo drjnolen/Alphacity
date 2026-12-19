@@ -207,9 +207,10 @@ test('Slush initial manual connect does not disconnect first and does not double
 });
 
 test('silent auto-reconnect uses pre-populated wallet.accounts and matches legacy Sui Wallet sessions to Slush', async () => {
+    const authorizedAddr = '0x' + 'aa'.repeat(32);
     const { windowObj, button, registerStandardWallet } = createConnectorHarness({
         initialStorage: {
-            alphacity_wallet: JSON.stringify({ walletName: 'Sui Wallet', address: '0xslush-authorized' }),
+            alphacity_wallet: JSON.stringify({ walletName: 'Sui Wallet', address: authorizedAddr }),
         },
     });
     let connectCalls = 0;
@@ -217,7 +218,7 @@ test('silent auto-reconnect uses pre-populated wallet.accounts and matches legac
         id: 'com.mystenlabs.suiwallet',
         name: 'Slush',
         chains: ['sui:mainnet'],
-        accounts: [{ address: '0xslush-authorized', chains: ['sui:mainnet'] }],
+        accounts: [{ address: authorizedAddr, chains: ['sui:mainnet'] }],
         features: {
             'standard:connect': {
                 async connect() {
@@ -237,7 +238,7 @@ test('silent auto-reconnect uses pre-populated wallet.accounts and matches legac
     assert.equal(connectCalls, 0);
     assert.equal(seen.length, 1);
     assert.equal(seen[0].walletName, 'Slush');
-    assert.equal(seen[0].address, '0xslush-authorized');
+    assert.equal(seen[0].address, authorizedAddr);
     assert.equal(connector.getConnection().wallet, slush);
     connector.destroy();
 });
@@ -349,9 +350,11 @@ test('connector signs and executes via sui:signTransaction when sui:signAndExecu
 });
 
 test('legacy Sui Wallet and standard Slush normalize into one slot so native Slush always wins', async () => {
+    const standardAddr = '0x' + 'bb'.repeat(32);
+    const legacyAddr = '0x' + 'cc'.repeat(32);
     const { windowObj, button, registerStandardWallet } = createConnectorHarness({
         initialStorage: {
-            alphacity_wallet: JSON.stringify({ walletName: 'Slush', address: '0xstandard-slush' }),
+            alphacity_wallet: JSON.stringify({ walletName: 'Slush', address: standardAddr }),
         },
     });
     let legacyConnects = 0;
@@ -359,14 +362,14 @@ test('legacy Sui Wallet and standard Slush normalize into one slot so native Slu
     windowObj.suiWallet = {
         async connect() {
             legacyConnects += 1;
-            return { accounts: [{ address: '0xlegacy-sui-wallet' }] };
+            return { accounts: [{ address: legacyAddr }] };
         },
     };
     const standardSlush = {
         id: 'com.mystenlabs.suiwallet',
         name: 'Slush',
         chains: ['sui:mainnet'],
-        accounts: [{ address: '0xstandard-slush', chains: ['sui:mainnet'] }],
+        accounts: [{ address: standardAddr, chains: ['sui:mainnet'] }],
         features: {
             'standard:connect': {
                 async connect() {
@@ -380,13 +383,13 @@ test('legacy Sui Wallet and standard Slush normalize into one slot so native Slu
 
     const connector = windowObj.AlphaCityWalletConnector.create({ button });
     await new Promise((resolve) => setTimeout(resolve, 40));
-    assert.equal(connector.getSession()?.address, '0xstandard-slush');
+    assert.equal(connector.getSession()?.address, standardAddr);
     assert.equal(connector.getConnection()?.wallet, standardSlush);
     assert.equal(legacyConnects, 0);
 
     await connector.disconnect();
     const manual = await connector.connect();
-    assert.equal(manual.address, '0xstandard-slush');
+    assert.equal(manual.address, standardAddr);
     assert.equal(standardConnects, 1);
     assert.equal(legacyConnects, 0);
     connector.destroy();

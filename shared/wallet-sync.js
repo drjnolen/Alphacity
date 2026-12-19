@@ -30,6 +30,10 @@
     // Helpers
     // ---------------------------------------------------------------
 
+    function isValidSuiAddress(value) {
+        return typeof value === 'string' && /^0x[0-9a-f]{1,64}$/i.test(value.trim());
+    }
+
     function canonicalWalletName(value) {
         var name = String(value || '').replace(/\s+/g, ' ').trim();
         return /^phantom\s*\(\s*sui\s*\)$/i.test(name) ? 'Phantom' : name;
@@ -46,16 +50,17 @@
             var raw = localStorage.getItem(CANONICAL_KEY);
             if (!raw) return null;
             var parsed = JSON.parse(raw);
-            if (parsed && parsed.walletName && parsed.address) {
-                return { walletName: canonicalWalletName(parsed.walletName), address: parsed.address };
+            if (parsed && parsed.walletName && isValidSuiAddress(parsed.address)) {
+                return { walletName: canonicalWalletName(parsed.walletName), address: parsed.address.trim() };
             }
         } catch (_) {}
         return null;
     }
 
     function writeCanonical(walletName, address) {
-        if (!walletName || !address) return;
+        if (!walletName || !isValidSuiAddress(address)) return;
         walletName = canonicalWalletName(walletName);
+        address = address.trim();
         try {
             localStorage.setItem(CANONICAL_KEY, JSON.stringify({ walletName: walletName, address: address }));
         } catch (_) {}
@@ -75,7 +80,9 @@
     }
 
     function syncFromCanonical(walletName, address) {
+        if (!walletName || !isValidSuiAddress(address)) return;
         walletName = canonicalWalletName(walletName);
+        address = address.trim();
         ALT_PAIRS.forEach(function (pair) {
             try {
                 localStorage.setItem(pair.provider, walletName);
@@ -107,7 +114,7 @@
             try {
                 var prov = localStorage.getItem(pair.provider);
                 var acct = localStorage.getItem(pair.account);
-                if (prov && acct) {
+                if (prov && isValidSuiAddress(acct)) {
                     writeCanonical(prov, acct);
                     syncFromCanonical(prov, acct);
                     return;
@@ -121,7 +128,7 @@
                 var raw = localStorage.getItem(LEGACY_JSON_KEYS[j]);
                 if (!raw) continue;
                 var parsed = JSON.parse(raw);
-                if (parsed && parsed.walletName && parsed.address) {
+                if (parsed && parsed.walletName && isValidSuiAddress(parsed.address)) {
                     writeCanonical(parsed.walletName, parsed.address);
                     syncFromCanonical(parsed.walletName, parsed.address);
                     return;
@@ -136,8 +143,14 @@
     // Intercept localStorage writes to keep everything in sync
     // ---------------------------------------------------------------
 
-    var origSetItem = localStorage.setItem.bind(localStorage);
-    var origRemoveItem = localStorage.removeItem.bind(localStorage);
+    var origSetItem = null;
+    var origRemoveItem = null;
+    try {
+        origSetItem = localStorage.setItem.bind(localStorage);
+        origRemoveItem = localStorage.removeItem.bind(localStorage);
+    } catch (_) {
+        return;
+    }
 
     localStorage.setItem = function (key, value) {
         origSetItem(key, value);
@@ -146,13 +159,14 @@
         if (key === CANONICAL_KEY) {
             try {
                 var parsed = JSON.parse(value);
-                if (parsed && parsed.walletName && parsed.address) {
+                if (parsed && parsed.walletName && isValidSuiAddress(parsed.address)) {
                     var canonicalName = canonicalWalletName(parsed.walletName);
-                    if (canonicalName !== parsed.walletName) {
-                        origSetItem(CANONICAL_KEY, JSON.stringify({ walletName: canonicalName, address: parsed.address }));
+                    var normalizedAddress = parsed.address.trim();
+                    if (canonicalName !== parsed.walletName || normalizedAddress !== parsed.address) {
+                        origSetItem(CANONICAL_KEY, JSON.stringify({ walletName: canonicalName, address: normalizedAddress }));
                     }
-                    syncFromCanonicalViaOrig(canonicalName, parsed.address);
-                    notify({ walletName: canonicalName, address: parsed.address });
+                    syncFromCanonicalViaOrig(canonicalName, normalizedAddress);
+                    notify({ walletName: canonicalName, address: normalizedAddress });
                 }
             } catch (_) {}
             return;
@@ -162,11 +176,12 @@
         if (LEGACY_JSON_KEYS.indexOf(key) !== -1) {
             try {
                 var parsed2 = JSON.parse(value);
-                if (parsed2 && parsed2.walletName && parsed2.address) {
+                if (parsed2 && parsed2.walletName && isValidSuiAddress(parsed2.address)) {
                     var canonicalName2 = canonicalWalletName(parsed2.walletName);
-                    origSetItem(CANONICAL_KEY, JSON.stringify({ walletName: canonicalName2, address: parsed2.address }));
-                    syncFromCanonicalViaOrig(canonicalName2, parsed2.address, key);
-                    notify({ walletName: canonicalName2, address: parsed2.address });
+                    var normalizedAddress2 = parsed2.address.trim();
+                    origSetItem(CANONICAL_KEY, JSON.stringify({ walletName: canonicalName2, address: normalizedAddress2 }));
+                    syncFromCanonicalViaOrig(canonicalName2, normalizedAddress2, key);
+                    notify({ walletName: canonicalName2, address: normalizedAddress2 });
                 }
             } catch (_) {}
             return;
@@ -179,11 +194,12 @@
                 try {
                     var prov = localStorage.getItem(pair.provider);
                     var acct = localStorage.getItem(pair.account);
-                    if (prov && acct) {
+                    if (prov && isValidSuiAddress(acct)) {
                         var canonicalProvider = canonicalWalletName(prov);
-                        origSetItem(CANONICAL_KEY, JSON.stringify({ walletName: canonicalProvider, address: acct }));
-                        syncFromCanonicalViaOrig(canonicalProvider, acct, pair.provider, pair.account);
-                        notify({ walletName: canonicalProvider, address: acct });
+                        var normalizedAcct = acct.trim();
+                        origSetItem(CANONICAL_KEY, JSON.stringify({ walletName: canonicalProvider, address: normalizedAcct }));
+                        syncFromCanonicalViaOrig(canonicalProvider, normalizedAcct, pair.provider, pair.account);
+                        notify({ walletName: canonicalProvider, address: normalizedAcct });
                     }
                 } catch (_) {}
                 return;
@@ -257,10 +273,11 @@
             if (e.newValue) {
                 try {
                     var parsed = JSON.parse(e.newValue);
-                    if (parsed && parsed.walletName && parsed.address) {
+                    if (parsed && parsed.walletName && isValidSuiAddress(parsed.address)) {
                         var canonicalName = canonicalWalletName(parsed.walletName);
-                        syncFromCanonicalViaOrig(canonicalName, parsed.address);
-                        notify({ walletName: canonicalName, address: parsed.address });
+                        var normalizedAddress = parsed.address.trim();
+                        syncFromCanonicalViaOrig(canonicalName, normalizedAddress);
+                        notify({ walletName: canonicalName, address: normalizedAddress });
                     }
                 } catch (_) {}
             } else {
