@@ -8,40 +8,33 @@ const root = path.join(__dirname, '..');
 const context = vm.createContext({
     TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, DataView,
     URL, URLSearchParams, Headers, Request, Response, fetch, atob, btoa,
-    console, setTimeout, clearTimeout, Event, structuredClone,
-    document: { createElement: () => ({ relList: { supports: () => true } }) },
+    console, setTimeout, clearTimeout, setInterval, clearInterval, Event, structuredClone,
 });
 context.window = context;
-const asset = fs.readFileSync(path.join(root, 'assets/index-BymD0MH7.js'), 'utf8');
-// Load the actual shipped legacy builder without starting the staking UI.
-const boot = 'Lo();Po();_t();Xr();Co();Yr();d.protocolStatsTimer=setInterval(Yr,so);';
-assert.ok(asset.includes(boot));
-vm.runInContext(asset.replace(boot, 'globalThis.LegacyTransaction=$e;'), context);
 vm.runInContext(fs.readFileSync(path.join(root, 'shared/sui-client.js'), 'utf8'), context);
 vm.runInContext(fs.readFileSync(path.join(root, 'staking/transaction-client.js'), 'utf8'), context);
+vm.runInContext(fs.readFileSync(path.join(root, 'staking/app.js'), 'utf8'), context);
 
 const owner = `0x${'1'.repeat(64)}`;
 const digest = '11111111111111111111111111111111';
-function legacyTransaction(action = 'claim_credits') {
-    const tx = new context.LegacyTransaction();
-    tx.setSender(owner);
-    tx.moveCall({
-        target: `0xabc::city_staking::${action}`, typeArguments: ['0xabc::city::CITY'],
-        arguments: [
-            tx.sharedObjectRef({ objectId: '0x10', initialSharedVersion: '1', mutable: true }),
-            tx.objectRef({ objectId: '0x11', version: '2', digest }),
-            tx.sharedObjectRef({ objectId: '0x6', initialSharedVersion: '1', mutable: false }),
-        ],
-    });
-    return tx;
-}
+const cityType = `0x${'0'.repeat(61)}abc::city::CITY`;
+const maxAmount = 67322201712345n;
 
 function mockClient({ addressBalance = '100000000', coins = [], failure = false } = {}) {
     const client = context.AlphaCitySuiBundle.createSuiDataLayer().grpcClient;
-    // Exercise the real gRPC resolver; only the node's simulation response is mocked.
+    // Exercise the real gRPC resolver; only the node's simulation and execution responses are mocked.
     client.transactionExecutionService.simulateTransaction = async (request) => {
         assert.equal(request.doGasSelection, true);
         assert.equal(request.transaction.sender, owner);
+        for (const input of request.transaction.kind.data.programmableTransaction.inputs) {
+            if (input.objectId && !input.kind) {
+                if (input.objectId.endsWith('10') || input.objectId.endsWith('6')) {
+                    Object.assign(input, { kind: 3, version: 1n, mutable: !input.objectId.endsWith('6') });
+                } else {
+                    Object.assign(input, { kind: 2, version: 2n, digest });
+                }
+            }
+        }
         if (failure) throw new Error('Stake is locked');
         if (addressBalance === '0' && !coins.length) throw new Error('No valid gas coins found for the transaction.');
         const useBalance = BigInt(addressBalance) >= 2400000n;
@@ -55,6 +48,21 @@ function mockClient({ addressBalance = '100000000', coins = [], failure = false 
             },
         } } };
     };
+    client.executeTransaction = async ({ transaction, signatures }) => {
+        assert.ok(transaction instanceof Uint8Array && transaction.length > 0);
+        assert.ok(Array.isArray(signatures) && signatures.length === 1);
+        return {
+            $kind: 'Transaction',
+            Transaction: {
+                digest: 'signed-and-executed',
+                effects: {
+                    status: { success: true },
+                    transactionDigest: 'signed-and-executed',
+                    bcs: 'ZWZmZWN0cw==',
+                },
+            },
+        };
+    };
     return client;
 }
 
@@ -62,21 +70,16 @@ function layer(config) {
     return context.AlphaCitySuiBundle.createSuiDataLayer({ grpcClient: mockClient(config) });
 }
 
-test('shipped legacy builder reproduces the reported error with no gas coin objects', async () => {
-    const tx = legacyTransaction();
-    tx.setGasBudget(2400000);
-    tx.setGasPrice(1000);
-    await assert.rejects(tx.build({ client: {
-        getCoins: async () => ({ data: [] }),
-        getProtocolConfig: async () => ({ attributes: { max_gas_payment_objects: { u64: '256' } } }),
-    } }), /No valid gas coins/);
-});
+function claimOrUnstakeTx(sui, action = 'claim_credits', stakeObjectIds = ['0x11']) {
+    const args = { sender: owner, coinType: cityType, packageId: '0xabc', poolId: '0x10', clockId: '0x6', stakeObjectIds };
+    return action === 'claim_credits' ? sui.createClaimTransaction(args) : sui.createUnstakeTransaction(args);
+}
 
 for (const action of ['claim_credits', 'unstake']) {
     test(`${action} builds from SUI address balance without gas coin objects`, async () => {
-        const legacy = legacyTransaction(action);
-        const original = legacy.serialize();
-        const { transaction, bytes } = await layer().prepareTransaction(legacy);
+        const sui = layer();
+        const tx = claimOrUnstakeTx(sui, action);
+        const { transaction, bytes } = await sui.prepareTransaction(tx);
         const data = transaction.getData();
         assert.ok(bytes.length > 0);
         assert.equal(data.sender, owner);
@@ -86,45 +89,35 @@ for (const action of ['claim_credits', 'unstake']) {
         assert.equal(data.gasData.payment.length, 0);
         assert.equal(data.expiration.ValidDuring.minEpoch, '123');
         assert.equal(data.expiration.ValidDuring.maxEpoch, '124');
-        assert.equal(legacy.serialize(), original);
         assert.deepEqual(await transaction.build(), bytes);
     });
 }
 
 test('coin-based gas remains supported when the address balance cannot cover the budget', async () => {
     const coin = { objectId: `0x${'2'.repeat(64)}`, version: '7', digest, balance: '100000000' };
-    const { transaction } = await layer({ addressBalance: '1', coins: [coin] }).prepareTransaction(legacyTransaction('unstake'));
+    const sui = layer({ addressBalance: '1', coins: [coin] });
+    const { transaction } = await sui.prepareTransaction(claimOrUnstakeTx(sui, 'unstake'));
     assert.equal(transaction.getData().gasData.payment[0].objectId, coin.objectId);
     assert.equal(transaction.getData().gasData.payment[0].version, '7');
 });
 
-test('migration preserves bulk calls and CITY coin commands used when staking', async () => {
-    const tx = legacyTransaction('unstake');
-    tx.moveCall({
-        target: '0xabc::city_staking::unstake', typeArguments: ['0xabc::city::CITY'],
-        arguments: [tx.objectRef({ objectId: '0x12', version: '2', digest })],
-    });
-    const city = tx.objectRef({ objectId: '0x20', version: '2', digest });
-    tx.mergeCoins(city, [tx.objectRef({ objectId: '0x21', version: '2', digest })]);
-    const [amount] = tx.splitCoins(city, [tx.pure.u64('1000000000')]);
-    tx.moveCall({ target: '0xabc::city_staking::stake_new', typeArguments: ['0xabc::city::CITY'],
-        arguments: [amount, tx.pure.u64(7)] });
-    const { transaction } = await layer().prepareTransaction(tx);
+test('bulk claim and unstake builders preserve every position move call', async () => {
+    const sui = layer();
+    const tx = claimOrUnstakeTx(sui, 'unstake', ['0x11', '0x12']);
+    const { transaction } = await sui.prepareTransaction(tx);
     const commands = transaction.getData().commands;
-    assert.equal(commands.length, 5);
+    assert.equal(commands.length, 2);
+    assert.equal(commands[0].MoveCall.function, 'unstake');
     assert.equal(commands[1].MoveCall.function, 'unstake');
-    assert.ok(commands[2].MergeCoins);
-    assert.ok(commands[3].SplitCoins);
-    assert.equal(commands[4].MoveCall.function, 'stake_new');
-    assert.equal(commands[4].MoveCall.arguments[0].NestedResult[0], 3);
 });
 
 test('missing gas and failed simulations stop before any signing request', async () => {
     for (const config of [{ addressBalance: '0' }, { failure: true }]) {
-        context.AlphaCitySui = layer(config);
+        const sui = layer(config);
+        context.AlphaCitySui = sui;
         let calls = 0;
         await assert.rejects(context.AlphaCityStakingTransactions.signAndExecute({
-            transaction: legacyTransaction(), account: { address: owner },
+            transaction: claimOrUnstakeTx(sui), account: { address: owner },
             wallet: { signAndExecuteTransaction: async () => { calls++; } },
         }), /No valid gas coins|Stake is locked/);
         assert.equal(calls, 0);
@@ -132,11 +125,12 @@ test('missing gas and failed simulations stop before any signing request', async
 });
 
 test('modern Slush feature receives a resolved Transaction and the selected account', async () => {
-    context.AlphaCitySui = layer();
+    const sui = layer();
+    context.AlphaCitySui = sui;
     const account = { address: owner };
     let calls = 0;
     const result = await context.AlphaCityStakingTransactions.signAndExecute({
-        transaction: legacyTransaction(), account,
+        transaction: claimOrUnstakeTx(sui), account,
         wallet: { features: {
             'sui:signAndExecuteTransaction': { async signAndExecuteTransaction(input) {
                 calls++;
@@ -153,24 +147,69 @@ test('modern Slush feature receives a resolved Transaction and the selected acco
     assert.equal(calls, 1);
 });
 
+test('sui:signTransaction wallets sign and execute via AlphaCitySui and report effects', async () => {
+    const sui = layer();
+    context.AlphaCitySui = sui;
+    const account = { address: owner };
+    let reported = null;
+    const result = await context.AlphaCityStakingTransactions.signAndExecute({
+        transaction: claimOrUnstakeTx(sui), account,
+        wallet: { features: {
+            'sui:signTransaction': { async signTransaction(input) {
+                assert.equal(input.account, account);
+                assert.equal(input.chain, 'sui:mainnet');
+                return { bytes: Buffer.from([1, 2, 3]).toString('base64'), signature: 'c2ln' };
+            } },
+            'sui:reportTransactionEffects': { async reportTransactionEffects(input) {
+                reported = input;
+            } },
+        } },
+    });
+    assert.equal(result.digest, 'signed-and-executed');
+    assert.equal(reported.effects, 'ZWZmZWN0cw==');
+    assert.equal(reported.account, account);
+    assert.equal(reported.chain, 'sui:mainnet');
+});
+
+test('pre-prepared transactions execute directly without rebuilding', async () => {
+    const sui = layer();
+    context.AlphaCitySui = sui;
+    const prepared = await sui.prepareTransaction(claimOrUnstakeTx(sui));
+    sui.prepareTransaction = async () => { assert.fail('Should not rebuild a pre-prepared transaction'); };
+    const result = await context.AlphaCityStakingTransactions.signAndExecute({
+        prepared, account: { address: owner },
+        wallet: { features: {
+            'sui:signAndExecuteTransaction': { async signAndExecuteTransaction(input) {
+                assert.equal(input.transaction, prepared.transaction);
+                return { digest: 'retry-executed' };
+            } },
+        } },
+    });
+    assert.equal(result.digest, 'retry-executed');
+});
+
 test('legacy standard and injected wallets receive built bytes', async () => {
-    context.AlphaCitySui = layer();
+    const sui = layer();
+    context.AlphaCitySui = sui;
     const api = { async signAndExecuteTransactionBlock(input) {
         assert.ok(input.transactionBlock.length > 0);
         assert.equal(input.options.showEffects, true);
         return [{ digest: 'legacy-executed' }];
     } };
     for (const wallet of [api, { features: { 'sui:signAndExecuteTransactionBlock': api } }]) {
-        const result = await context.AlphaCityStakingTransactions.signAndExecute({ transaction: legacyTransaction(), wallet, account: owner });
+        const result = await context.AlphaCityStakingTransactions.signAndExecute({
+            transaction: claimOrUnstakeTx(sui), wallet, account: owner,
+        });
         assert.equal(result.digest, 'legacy-executed');
     }
 });
 
 test('wallet rejection is propagated without another execution attempt', async () => {
-    context.AlphaCitySui = layer();
+    const sui = layer();
+    context.AlphaCitySui = sui;
     let calls = 0;
     await assert.rejects(context.AlphaCityStakingTransactions.signAndExecute({
-        transaction: legacyTransaction(), account: owner,
+        transaction: claimOrUnstakeTx(sui), account: owner,
         wallet: {
             async signAndExecuteTransaction() { calls++; throw new Error('User rejected'); },
             async signAndExecuteTransactionBlock() { assert.fail('Retried execution'); },
@@ -179,15 +218,16 @@ test('wallet rejection is propagated without another execution attempt', async (
     assert.equal(calls, 1);
 });
 
-test('all three shipped wallet adapters use the new transaction path', () => {
-    assert.equal(asset.match(/window\.AlphaCityStakingTransactions\.signAndExecute\(/g).length, 3);
-    assert.equal(asset.includes('.build({client:bt})'), false);
+test('staking page wires transaction-client before staking/app.js and uses shared builders', () => {
     const html = fs.readFileSync(path.join(root, 'staking/index.html'), 'utf8');
-    assert.ok(html.indexOf('/staking/transaction-client.js') < html.indexOf('/assets/index-BymD0MH7.js'));
+    const app = fs.readFileSync(path.join(root, 'staking/app.js'), 'utf8');
+    assert.ok(html.indexOf('/staking/transaction-client.js') < html.indexOf('/staking/app.js'));
+    assert.match(app, /AlphaCityStakingTransactions\.signAndExecute\(/);
+    assert.match(app, /AlphaCitySui\.createStakeTransaction\(/);
+    assert.match(app, /AlphaCitySui\.createClaimTransaction\(/);
+    assert.match(app, /AlphaCitySui\.createUnstakeTransaction\(/);
 });
 
-const cityType = `0x${'0'.repeat(61)}abc::city::CITY`;
-const maxAmount = 67322201712345n;
 function cityLayer(addressBalance, pages) {
     const client = mockClient();
     const cursors = [];
@@ -203,21 +243,13 @@ function cityLayer(addressBalance, pages) {
         const index = Number(cursor || 0);
         return { objects: pages[index] || [], hasNextPage: index + 1 < pages.length, cursor: index + 1 < pages.length ? String(index + 1) : null };
     };
-    const simulate = client.transactionExecutionService.simulateTransaction;
-    client.transactionExecutionService.simulateTransaction = async request => {
-        // The node resolves the pool and clock shared references.
-        for (const input of request.transaction.kind.data.programmableTransaction.inputs) {
-            if (input.objectId && !input.kind) Object.assign(input, { kind: 3, version: 1n, mutable: !input.objectId.endsWith('6') });
-        }
-        return simulate(request);
-    };
     return { layer: context.AlphaCitySuiBundle.createSuiDataLayer({ grpcClient: client }), cursors };
 }
 function cityCoin(balance, index = 2) {
     return { objectId: `0x${String(index).repeat(64)}`, version: '1', digest, balance: String(balance) };
 }
-function stakeWith(layer, amount = maxAmount) {
-    return layer.createStakeTransaction({ sender: owner, coinType: cityType, packageId: '0xabc', poolId: '0x10', clockId: '0x6', amount, lockDays: 30 });
+function stakeWith(sui, amount = maxAmount) {
+    return sui.createStakeTransaction({ sender: owner, coinType: cityType, packageId: '0xabc', poolId: '0x10', clockId: '0x6', amount, lockDays: 30 });
 }
 
 for (const [name, addressBalance, pages] of [
@@ -226,9 +258,9 @@ for (const [name, addressBalance, pages] of [
     ['coin objects across pages', 0n, [[cityCoin(1000n)], [cityCoin(maxAmount - 1000n, 3)]]],
 ]) {
     test(`max stake resolves ${name} through the actual SDK`, async () => {
-        const { layer, cursors } = cityLayer(addressBalance, pages);
-        const tx = stakeWith(layer);
-        const { transaction, bytes } = await layer.prepareTransaction(tx);
+        const { layer: sui, cursors } = cityLayer(addressBalance, pages);
+        const tx = stakeWith(sui);
+        const { transaction, bytes } = await sui.prepareTransaction(tx);
         assert.ok(bytes.length > 0);
         const data = transaction.getData();
         const stake = data.commands.find(command => command.MoveCall?.function === 'stake_new').MoveCall;
@@ -243,39 +275,93 @@ for (const [name, addressBalance, pages] of [
             assert.equal(BigInt(withdrawals[0].FundsWithdrawal.reservation.MaxAmountU64), addressBalance);
         } else assert.equal(withdrawals.length, 0);
         assert.equal(cursors.length, pages.length);
-        // The unresolved original remains reusable; copying must keep the intent.
         assert.ok(tx.getData().commands[0].$Intent);
         assert.equal(tx.getData().commands[0].$Intent.data.balance, maxAmount);
     });
 }
 
 test('actual available CITY below the requested amount stops before wallet signing', async () => {
-    const { layer } = cityLayer(10n, [[cityCoin(10n)]]);
-    context.AlphaCitySui = layer;
+    const { layer: sui } = cityLayer(10n, [[cityCoin(10n)]]);
+    context.AlphaCitySui = sui;
     let signs = 0;
     await assert.rejects(context.AlphaCityStakingTransactions.signAndExecute({
-        transaction: stakeWith(layer), account: owner,
+        transaction: stakeWith(sui), account: owner,
         wallet: { async signAndExecuteTransaction() { signs++; } },
     }), /Insufficient balance/);
     assert.equal(signs, 0);
 });
 
-test('Max and 100% slider preserve all nine CITY decimals', () => {
-    const run = expression => vm.runInContext(expression, context);
+test('Max and 100% slider preserve all nine CITY decimals in staking/app.js', () => {
+    const app = context.AlphaCityStakingApp;
     const oldDocument = context.document;
-    const input = { value: '' }, slider = { value: 0 };
-    context.document = { getElementById: id => id === 'stake-input' ? input : slider };
-    // Isolate the shipped amount handlers from unrelated UI refresh functions.
-    run('globalThis.savedCe=ce;globalThis.savedDt=Dt;ce=()=>{};Dt=()=>{};d.connected=true;d.walletBalanceAtomic=67322201712345n;d.cityCoinDecimals=9;');
+    const input = { value: '' };
+    const slider = { value: 0 };
+    context.document = {
+        getElementById: (id) => (id === 'stake-input' ? input : id === 'stake-slider' ? slider : null),
+        querySelectorAll: () => [],
+    };
+    app.state.connected = true;
+    app.state.walletBalanceAtomic = maxAmount;
+    app.state.cityCoinDecimals = 9;
     try {
-        run('Uo()');
+        app.applyMaxStake();
         assert.equal(input.value, '67322.201712345');
         assert.equal(slider.value, 100);
-        assert.equal(run('Vr(document.getElementById("stake-input").value)'), maxAmount);
-        run('No({target:{value:"100"}})');
+        assert.equal(app.parseUnits(input.value), maxAmount);
+        app.applyStakeSlider({ target: { value: '100' } });
         assert.equal(input.value, '67322.201712345');
     } finally {
-        run('ce=savedCe;Dt=savedDt;d.connected=false;');
+        app.state.connected = false;
         context.document = oldDocument;
     }
+});
+
+test('fetchUserStakes paginates every owned UserStake page beyond 50 objects', async () => {
+    const app = context.AlphaCityStakingApp;
+    const calls = [];
+    const makeObj = (idx) => ({
+        data: {
+            objectId: `0x${idx}`,
+            type: `0xpkg::city_staking::UserStake<${cityType}>`,
+            content: {
+                fields: {
+                    staked_amount: String(idx * 1000),
+                    lock_days: '30',
+                    multiplier_bps: '15000',
+                    lock_start_ms: '1000',
+                    lock_end_ms: '2000',
+                    last_accrual_ms: '1000',
+                    unclaimed_credits: '500',
+                    claimed_credits: '100',
+                },
+            },
+        },
+    });
+    const rpc = async (method, params) => {
+        calls.push({ method, cursor: params[2] });
+        if (!params[2]) {
+            return {
+                data: Array.from({ length: 50 }, (_, i) => makeObj(i + 1)),
+                hasNextPage: true,
+                nextCursor: 'page-2',
+            };
+        }
+        return {
+            data: [makeObj(51), makeObj(52)],
+            hasNextPage: false,
+            nextCursor: null,
+        };
+    };
+    const stakes = await app.fetchUserStakes(owner, rpc);
+    assert.equal(calls.length, 2);
+    assert.equal(stakes.length, 52);
+    assert.equal(stakes[0].objectId, '0x52');
+});
+
+test('normalizeSuiAddress accepts short and full hex addresses and rejects invalid input', () => {
+    const app = context.AlphaCityStakingApp;
+    assert.equal(app.normalizeSuiAddress('0xabc'), `0x${'0'.repeat(61)}abc`);
+    assert.equal(app.normalizeSuiAddress(owner.toUpperCase()), owner);
+    assert.equal(app.normalizeSuiAddress('not-an-address'), '');
+    assert.equal(app.normalizeSuiAddress('0x'), '');
 });

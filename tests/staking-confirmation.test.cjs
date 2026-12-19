@@ -58,12 +58,12 @@ test('describes bulk and individual unstake amounts', () => {
     assert.equal(position.title, 'Unstake 125,000.5 CITY');
 });
 
-test('staking page loads an accessible confirmation before the compiled app', () => {
+test('staking page loads an accessible confirmation before the staking app', () => {
     assert.match(html, /id="staking-transaction-confirmation"/);
     assert.match(html, /role="dialog" aria-modal="true"/);
     assert.match(html, /Continue to wallet/);
     assert.doesNotMatch(html, /staking-confirm-detail|Sui Mainnet|authoritative signing screen/);
-    assert.ok(html.indexOf('/staking/transaction-confirmation.js') < html.indexOf('/assets/index-BymD0MH7.js'));
+    assert.ok(html.indexOf('/staking/transaction-confirmation.js') < html.indexOf('/staking/app.js'));
     assert.match(source, /event\.stopImmediatePropagation\(\)/);
     assert.match(source, /button\.click\(\)/);
 });
