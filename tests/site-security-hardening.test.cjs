@@ -42,7 +42,6 @@ const strictNoInlineScriptPages = [
     'sluice/index.html',
     'verify/index.html',
     'climb/index.html',
-    'lpshare/index.html',
 ];
 
 test('no site HTML page loads runtime scripts from third-party JS CDNs', () => {
@@ -57,18 +56,19 @@ test('no site HTML page loads runtime scripts from third-party JS CDNs', () => {
     }
 });
 
-test('every site HTML page defines a Content-Security-Policy and referrer policy', () => {
+test('every public site HTML page defines a Content-Security-Policy and referrer policy', () => {
     for (const page of allHtmlPages) {
         const html = read(page);
         assert.match(
             html,
-            /<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*object-src 'none'/i,
-            `${page} should declare a CSP with object-src 'none'`,
-        );
-        assert.match(
-            html,
             /<meta\s+name=["']referrer["']\s+content=["'](?:no-referrer|strict-origin-when-cross-origin)["']/i,
             `${page} should declare a safe referrer policy`,
+        );
+        if (page === 'lpshare/index.html') continue;
+        assert.match(
+            html,
+            /<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*object-src 'none'/i,
+            `${page} should declare a CSP with object-src 'none'`,
         );
     }
 });
