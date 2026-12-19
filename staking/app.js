@@ -741,13 +741,25 @@
         }, UI_TICK_MS);
     }
 
+    function clearAccountData() {
+        state.walletBalanceAtomic = 0n;
+        state.userStakes = [];
+        const input = $('stake-input');
+        const slider = $('stake-slider');
+        if (input) input.value = '';
+        if (slider) slider.value = 0;
+    }
+
     function handleWalletChange(session) {
+        const previousAddress = normalizeSuiAddress(activeAddress());
         state.refreshNonce += 1;
         state.pendingRetry = null;
         if (session?.address) {
+            const nextAddress = normalizeSuiAddress(session.address);
             state.connected = true;
             state.walletAddress = session.address;
             state.watchedAddress = '';
+            if (previousAddress !== nextAddress) clearAccountData();
             setStatus('');
             renderAll();
             startActiveTimers();
@@ -755,12 +767,13 @@
         } else {
             state.connected = false;
             state.walletAddress = '';
+            const nextAddress = normalizeSuiAddress(state.watchedAddress);
             if (!state.watchedAddress) {
-                state.walletBalanceAtomic = 0n;
-                state.userStakes = [];
+                clearAccountData();
                 stopTimers();
                 renderAll();
             } else {
+                if (previousAddress !== nextAddress) clearAccountData();
                 renderAll();
                 startActiveTimers();
                 refreshUserData();
@@ -769,12 +782,20 @@
     }
 
     function setWatchedAddress(rawValue) {
+        if (state.connected) {
+            setStatus('Disconnect your wallet before tracking another address in read-only mode.', 'warning');
+            return false;
+        }
         const normalized = normalizeSuiAddress(rawValue);
         if (!normalized) {
             setStatus('Enter a valid Sui address starting with 0x (1 to 64 hex characters).', 'error');
             return false;
         }
+        const previousAddress = normalizeSuiAddress(activeAddress());
+        state.refreshNonce += 1;
+        state.pendingRetry = null;
         state.watchedAddress = normalized;
+        if (previousAddress !== normalized) clearAccountData();
         setStatus(`Tracking staking progress for ${shortAddress(normalized)} in read-only mode. Connect a wallet to stake, claim, or unstake.`, 'info');
         renderAll();
         startActiveTimers();
@@ -788,8 +809,9 @@
         if (input) input.value = '';
         setStatus('');
         if (!state.connected) {
-            state.walletBalanceAtomic = 0n;
-            state.userStakes = [];
+            state.refreshNonce += 1;
+            state.pendingRetry = null;
+            clearAccountData();
             stopTimers();
         }
         renderAll();
@@ -811,11 +833,21 @@
             return null;
         }
 
+        const expectedAddress = normalizeSuiAddress(connection.address || state.walletAddress);
         const transaction = buildTransaction();
         const prepared = await root.AlphaCitySui.prepareTransaction(transaction);
 
         const submitPrepared = async () => {
-            const activeConnection = state.connector?.getConnection?.() || connection;
+            const activeConnection = state.connector?.getConnection?.();
+            if (
+                !state.connected
+                || !activeConnection?.wallet
+                || activeConnection.wallet !== connection.wallet
+                || normalizeSuiAddress(activeConnection.address) !== expectedAddress
+            ) {
+                state.pendingRetry = null;
+                throw new Error('Wallet changed while preparing this transaction. Please try again.');
+            }
             const result = await root.AlphaCityStakingTransactions.signAndExecute({
                 transaction,
                 prepared,
@@ -1161,6 +1193,8 @@
         applyStakeSlider,
         setWatchedAddress,
         clearWatchedAddress,
+        handleWalletChange,
+        executeTransaction,
         boot,
     });
 

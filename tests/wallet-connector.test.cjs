@@ -347,3 +347,48 @@ test('connector signs and executes via sui:signTransaction when sui:signAndExecu
     assert.equal(reported.effects, 'ZWZmZWN0');
     connector.destroy();
 });
+
+test('legacy Sui Wallet and standard Slush normalize into one slot so native Slush always wins', async () => {
+    const { windowObj, button, registerStandardWallet } = createConnectorHarness({
+        initialStorage: {
+            alphacity_wallet: JSON.stringify({ walletName: 'Slush', address: '0xstandard-slush' }),
+        },
+    });
+    let legacyConnects = 0;
+    let standardConnects = 0;
+    windowObj.suiWallet = {
+        async connect() {
+            legacyConnects += 1;
+            return { accounts: [{ address: '0xlegacy-sui-wallet' }] };
+        },
+    };
+    const standardSlush = {
+        id: 'com.mystenlabs.suiwallet',
+        name: 'Slush',
+        chains: ['sui:mainnet'],
+        accounts: [{ address: '0xstandard-slush', chains: ['sui:mainnet'] }],
+        features: {
+            'standard:connect': {
+                async connect() {
+                    standardConnects += 1;
+                    return { accounts: standardSlush.accounts };
+                },
+            },
+        },
+    };
+    registerStandardWallet(standardSlush);
+
+    const connector = windowObj.AlphaCityWalletConnector.create({ button });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(connector.getSession()?.address, '0xstandard-slush');
+    assert.equal(connector.getConnection()?.wallet, standardSlush);
+    assert.equal(legacyConnects, 0);
+
+    await connector.disconnect();
+    const manual = await connector.connect();
+    assert.equal(manual.address, '0xstandard-slush');
+    assert.equal(standardConnects, 1);
+    assert.equal(legacyConnects, 0);
+    connector.destroy();
+});
+

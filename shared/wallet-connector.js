@@ -444,12 +444,16 @@
         };
     }
 
+    function dedupeWalletKey(value) {
+        return isSlushFamily(value) ? 'slush' : walletKey(value);
+    }
+
     function discoverWallets() {
         setupWalletStandard();
         const adapters = [];
         const positions = new Map();
         const add = (adapter) => {
-            const key = walletKey(adapter.name);
+            const key = dedupeWalletKey(adapter.name);
             const index = positions.get(key);
             if (index == null) {
                 positions.set(key, adapters.length);

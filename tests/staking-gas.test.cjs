@@ -365,3 +365,104 @@ test('normalizeSuiAddress accepts short and full hex addresses and rejects inval
     assert.equal(app.normalizeSuiAddress('not-an-address'), '');
     assert.equal(app.normalizeSuiAddress('0x'), '');
 });
+
+test('switching active wallet or watched address clears stale account data and blocks watch while connected', () => {
+    const app = context.AlphaCityStakingApp;
+    const oldSui = context.AlphaCitySui;
+    const addrA = `0x${'a'.repeat(64)}`;
+    const addrB = `0x${'b'.repeat(64)}`;
+    const addrC = `0x${'c'.repeat(64)}`;
+    // Fail RPCs so any retained data would visibly stay stale.
+    context.AlphaCitySui = {
+        rpc: async () => { throw new Error('RPC unavailable'); },
+    };
+    try {
+        app.state.connected = true;
+        app.state.walletAddress = addrA;
+        app.state.watchedAddress = '';
+        app.state.walletBalanceAtomic = 5000n;
+        app.state.userStakes = [{ objectId: '0xstakeA', stakedAmountAtomic: 9000n }];
+
+        // While connected, tracking another address is rejected and leaves wallet A active.
+        assert.equal(app.setWatchedAddress(addrC), false);
+        assert.equal(app.state.watchedAddress, '');
+        assert.equal(app.state.walletAddress, addrA);
+
+        // Switching connected wallet from A to B clears A's balance and stakes immediately.
+        app.handleWalletChange({ walletName: 'Slush', address: addrB });
+        assert.equal(app.state.walletAddress, addrB);
+        assert.equal(app.state.walletBalanceAtomic, 0n);
+        assert.equal(app.state.userStakes.length, 0);
+
+        // Disconnect, populate read-only data for B, then switch read-only tracking to C.
+        app.handleWalletChange(null);
+        assert.equal(app.setWatchedAddress(addrB), true);
+        app.state.walletBalanceAtomic = 7777n;
+        app.state.userStakes = [{ objectId: '0xstakeB', stakedAmountAtomic: 8888n }];
+
+        assert.equal(app.setWatchedAddress(addrC), true);
+        assert.equal(app.state.watchedAddress, addrC);
+        assert.equal(app.state.walletBalanceAtomic, 0n);
+        assert.equal(app.state.userStakes.length, 0);
+    } finally {
+        app.clearWatchedAddress();
+        app.handleWalletChange(null);
+        context.AlphaCitySui = oldSui;
+    }
+});
+
+test('executeTransaction aborts before signing if wallet disconnects or switches during prepareTransaction', async () => {
+    const app = context.AlphaCityStakingApp;
+    const oldSui = context.AlphaCitySui;
+    const oldTxClient = context.AlphaCityStakingTransactions;
+    const walletA = { id: 'wallet-a' };
+    const walletB = { id: 'wallet-b' };
+    const addrA = `0x${'a'.repeat(64)}`;
+    const addrB = `0x${'b'.repeat(64)}`;
+
+    for (const scenario of ['account-switch', 'wallet-switch', 'disconnect']) {
+        let signCalls = 0;
+        let currentConnection = { wallet: walletA, account: { address: addrA }, address: addrA };
+        app.state.connected = true;
+        app.state.walletAddress = addrA;
+        app.state.connector = { getConnection: () => currentConnection };
+
+        context.AlphaCitySui = {
+            async prepareTransaction(tx) {
+                if (scenario === 'account-switch') {
+                    currentConnection = { wallet: walletA, account: { address: addrB }, address: addrB };
+                    app.state.walletAddress = addrB;
+                } else if (scenario === 'wallet-switch') {
+                    currentConnection = { wallet: walletB, account: { address: addrA }, address: addrA };
+                } else {
+                    currentConnection = null;
+                    app.state.connected = false;
+                    app.state.walletAddress = '';
+                }
+                return { transaction: tx, bytes: new Uint8Array([1, 2, 3]) };
+            },
+        };
+        context.AlphaCityStakingTransactions = {
+            async signAndExecute() {
+                signCalls += 1;
+                return { digest: 'should-not-happen' };
+            },
+        };
+
+        await assert.rejects(
+            () => app.executeTransaction({
+                actionLabel: 'Claim',
+                buildTransaction: () => ({ kind: 'mock-tx' }),
+            }),
+            /Wallet changed while preparing this transaction/,
+        );
+        assert.equal(signCalls, 0, `must not sign after ${scenario}`);
+    }
+
+    app.state.connector = null;
+    app.state.connected = false;
+    app.state.walletAddress = '';
+    context.AlphaCitySui = oldSui;
+    context.AlphaCityStakingTransactions = oldTxClient;
+});
+
