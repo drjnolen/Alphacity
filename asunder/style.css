@@ -57,6 +57,7 @@ nav button:hover,.close:hover,.tabbar button:hover,.row button:hover,.option:hov
 #radio span{font-size:1.1em}
 #toast,#hint{position:absolute;z-index:2;pointer-events:none;background:#0c0d19f5;left:50%;transform:translateX(-50%);padding:.8em 1.5em;white-space:nowrap;font-size:max(12px,1em);color:var(--mint);border:1px solid #6befff85;box-shadow:0 6px 14px #05071155}
 #toast{top:15%;animation:reveal .18s}
+#toast.lower{top:auto;bottom:26%}
 #hint{bottom:calc(var(--hand) + 2.4em);font-size:1em}
 footer{position:absolute;inset:auto 1.9em 1.6em;gap:1.1em;height:var(--hand);filter:drop-shadow(0 6px 12px #070513)}
 #deck{flex:1;height:100%;gap:.75em}
@@ -394,3 +395,29 @@ kbd{position:absolute;top:.5em;left:.5em;z-index:1;display:grid;place-items:cent
  .mission .modes button{padding:.55em .6em}
  .mission .commander .portrait{width:2.85em}
 }
+
+/* A single live charge, aligned to the pad in both board orientations. */
+#guard{
+ --alarm:#ff982f;--size:clamp(82px,8.6vw,158px);
+ position:absolute;z-index:4;transform:translate(-50%,-50%);width:var(--size);
+ height:var(--size);overflow:visible;isolation:isolate;touch-action:manipulation;
+ color:var(--alarm);border-radius:50%;background:radial-gradient(transparent 35%,#ff48185e 64%,transparent 68%);
+ box-shadow:0 0 0 2px #ff613a66,0 0 34px #fb45147a;
+}
+#guard.critical{--alarm:#ff435a}
+#guard .fuse{width:100%;height:100%;filter:drop-shadow(0 0 6px #f33b1d99)}
+#guard .guardLabel{
+ position:absolute;bottom:99%;left:50%;transform:translateX(calc(-50% + var(--shift,0px)));
+ display:flex;align-items:center;gap:.4em;white-space:nowrap;padding:.37em .64em;
+ font:800 clamp(14px,1.15vw,21px)/1 Barlow,sans-serif;
+ background:#180f1a;color:white;border:2px solid var(--alarm);box-shadow:0 3px 10px #070416aa;
+}
+#guard.below .guardLabel{bottom:auto;top:99%}
+.guardLabel i{color:var(--alarm)}
+.guardLabel strong{font:bold .94em/1 'Courier New',monospace;color:var(--alarm);letter-spacing:-.04em}
+#guard:hover .guardLabel,#guard:focus-visible .guardLabel{border-color:white}
+#guard::before,#guard::after{content:'';position:absolute;top:49%;height:4%;width:17%;background:var(--alarm);box-shadow:0 1px 3px #200c15}
+#guard::before{left:-3%}
+#guard::after{right:-3%}
+#dialog .defenseScore{font:700 .87em 'Courier New',monospace;text-transform:uppercase;text-align:center;letter-spacing:.06em;color:var(--mint)}
+@media(max-width:650px),(max-height:500px){#guard{--size:68px}}
