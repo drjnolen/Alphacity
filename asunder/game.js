@@ -92,6 +92,38 @@ $('#deck').innerHTML=ids.map((id,i)=>{
 }).join('');
 $('#pads').innerHTML=WORLD.slots.map(([x,y],i)=>`<button data-act="slot.${i}" aria-label="Build site ${i+1}" class="pad" style="left:${x/16}%;top:${y/7.46}%"></button>`).join('');
 const cards=all('.card'),sites=all('.pad');
+const guard=$('#guard'),fuse=guard.querySelector('.remaining'),seconds=guard.querySelector('strong');
+let marked=null;
+function showGuard(){
+  const charge=game.charge;
+  if(!charge||modal){
+    if(marked)$('#toast').classList.remove('lower');
+    guard.hidden=true;
+    marked=null;
+    return;
+  }
+  if(marked!==charge){
+    marked=charge;
+    const box=sites[charge.slot].getBoundingClientRect();
+    const x=box.left+box.width/2,y=box.top+box.height/2;
+    guard.hidden=false;
+    guard.style.left=x+'px';
+    guard.style.top=y+'px';
+    guard.classList.toggle('below',y-guard.offsetWidth/2<document.querySelector('header').offsetHeight+46);
+    const label=guard.querySelector('.guardLabel');
+    const pad=label.offsetWidth/2+5;
+    guard.style.setProperty('--shift',Math.max(pad-x,Math.min(0,innerWidth-x-pad))+'px');
+    const top=Math.min(y-box.height/2,label.getBoundingClientRect().top);
+    $('#toast').classList.toggle('lower',top<innerHeight*.15+$('#toast').offsetHeight+10);
+    guard.setAttribute('aria-label','Shield '+towers[game.at(charge.slot).type].name+' at site '+(charge.slot+1));
+  }
+  fuse.style.strokeDashoffset=100*(1-charge.ticks/(game.shieldSeconds*30));
+  seconds.textContent=(Math.ceil(charge.ticks/3)/10).toFixed(1)+'s';
+  guard.classList.toggle('critical',charge.ticks<=30);
+}
+function raidHelp(){
+  return 'Minions can plant a charge on a tower. Tap the marked tower within '+game.shieldSeconds+' seconds to shield it. A missed charge disables the tower until the wave ends. It reactivates automatically with all upgrades intact. Fast-forward briefly drops to 1× during the countdown.';
+}
 function volume(){
   audio.setMusic(prefs.mute||document.hidden?0:prefs.music/100);
   audio.setSfx(prefs.mute?0:prefs.sfx/100);
@@ -140,8 +172,22 @@ function emit(e){
   // Set the boss track's tuning before the opening wave cue sounds.
   if(e.kind==='start')music();
   const [x,y]=sector().map.path.at(-1);
-  render.event({...e,tower:project(e.tower),enemy:project(e.enemy),hits:e.hits?.map(project),origin:project({x,y})});
   const pan=p=>((vertical?1-p.y/373:p.x/800-1))*.85;
+  render.event({...e,tower:project(e.tower),enemy:project(e.enemy),hits:e.hits?.map(project),origin:project({x,y})});
+  if(['charge','protect','disable'].includes(e.kind)){
+    if(e.kind==='charge'){
+      tip.hidden=true;
+      deselect();
+      toast('Tower targeted · Tap the shield',game.shieldSeconds*1000);
+    }else if(e.kind==='protect'){
+      toast('Charge blocked',1100);
+    }else{
+      if(slot===e.tower.slot)deselect();
+      toast('Tower disabled until wave end',2200);
+    }
+    queueMicrotask(save);
+    return;
+  }
   if(e.kind==='shot')audio.play(e.tower.type,pan(e.tower));
   else if(e.kind==='kill')audio.play(['tank','boss','warden'].includes(e.enemy.type)?'explode':'kill',pan(e.enemy));
   else if(!['ability','barrier','income','victory','defeat'].includes(e.kind))audio.play(e.kind,e.tower?pan(e.tower):0);
@@ -180,7 +226,7 @@ function sync(){
     $('#boss b').textContent=skill.name+' / '+(boss.protected?'Guarded':status);
     $('#boss').classList.toggle('casting',active||!!boss.protected);
   }
-  const key=[game.phase,game.wave,game.credits,game.lives,game.remaining,cd,speed,canIntercept(),game.towers.length].join('/');
+  const key=[game.phase,game.wave,game.credits,game.lives,game.remaining,cd,speed,canIntercept(),game.towers.length,game.charge?.slot,game.lost].join('/');
   if(key!==lastKey){
     lastKey=key;
     $('#lives').textContent=game.lives;
@@ -191,7 +237,7 @@ function sync(){
     $('#radio').hidden=!canIntercept();
     $('#emp').classList.toggle('cool',!!cd);
     $('#emp b').textContent=cd?cd+'s':'EMP Pulse';
-    $('[data-act=speed] span').textContent=speed+'×';
+    $('[data-act=speed] span').textContent=(game.charge?1:speed)+'×';
     let forecast=live?game.remaining+' remaining':wave().boss?'Boss intel':wave().total+' hostiles';
     $('#forecast').innerHTML=icon('skull')+'<span>'+forecast+'</span>'+icon('info');
     $('#start').classList.toggle('live',live);
@@ -202,9 +248,10 @@ function sync(){
     sites.forEach((el,i)=>{
       const tower=game.at(i);
       el.classList.toggle('filled',!!tower);
-      el.setAttribute('aria-label',tower?towers[tower.type].name+' level '+tower.level+' at site '+(i+1):'Build site '+(i+1));
+      el.setAttribute('aria-label',tower?towers[tower.type].name+' level '+tower.level+' at site '+(i+1)+(tower.disabled?' disabled until the wave ends':''):'Build site '+(i+1));
     });
   }
+  showGuard();
   if(slot>=0&&game.at(slot))inspect();
 }
 function pick(id){
@@ -224,6 +271,8 @@ function build(i,id){
 }
 function site(i){
   tip.hidden=true;
+  if(game.charge?.slot===i){game.protect(i);return}
+  if(game.at(i)?.disabled){toast('Tower disabled until wave end');return}
   if(slot===i){deselect();return}
   if(!game.at(i)&&selected){build(i,selected);return}
   deselect();slot=i;audio.play('select');
@@ -253,6 +302,7 @@ function start(){
   if(game.phase==='combat'){pause();return}
   if(!game.towers.length){error('Deploy a faction on a + site first');return}
   deselect();toast('');tip.hidden=true;game.start();save();
+  if(game.wave===3)toast('Incoming charges · Tap the marked tower',2600);
 }
 function empText(){
   return `Stun all enemies for 2 seconds. ${game.has('emp')?'Strip all shields and deal 20%':'Strip half of every shield and deal 12%'} of each enemy’s max health. Recharges in ${game.pulseMax}s and resets each wave. Bosses resist the pulse.`;
@@ -275,6 +325,7 @@ function showTip(el){
 }
 function show(name,html,wide=false,locked=false){
   modal=name;tip.hidden=true;over=-1;
+  showGuard();
   dialog.className='panel'+(wide?' wide':'');
   dialog.innerHTML=(locked?'':close)+html;
   $('#scrim').hidden=false;dialog.focus({preventScroll:true});dialog.scrollTop=0;
@@ -326,6 +377,7 @@ function end(){
   <div class="resultStars">${stars(earned)}<b>${prompt}</b></div>
   <p>${won?sector().ending:'The Overlords have locked the Underground out of the grid. Regroup in the catacombs and change your line of defense.'}</p>
   ${readouts({Core:game.lives+'/20',Kills:game.kills,'Best kills':best,Intel:lore+'/4'})}
+  ${game.deflected+game.lost?'<p class="defenseScore">Charges blocked · '+game.deflected+' / '+(game.lost+game.deflected)+'</p>':''}
   ${honors(id)}
   ${next?button('new.hard',parked(id)?'Resume Hard':'Play Hard','primary'):button('new.'+game.difficulty,won?'Play again':'Retry','primary')}
   <div class="row">${button('sectors','Switch sector')}${normal&&!next?hardButton(id):button('new.normal','Play Normal')}</div>`,false,true);
@@ -444,7 +496,7 @@ function portraits(){
 function intel(num=game.wave){
   const w=game.waves[num-1];
   show('intel',`<span class="label">Wave ${n2(num)} / 12 · ${w.total} hostiles</span><h1>${w.name}</h1>
-  <p class="mechanism">${sector().desc}</p><p>${w.hint}</p>${units(w.counts,num)}
+  <p class="mechanism">${sector().desc}</p><p>${w.hint}</p>${game.raidWave(num)?field('Tower attack · '+game.shieldSeconds+'s',raidHelp()):''}${units(w.counts,num)}
   <div class="row">${num>1?button('intel.'+(num-1),'← Previous'):''}${button('close','Back to map','primary')}${num<12?button('intel.'+(num+1),'Next →'):''}</div>`);
   portraits();
 }
@@ -455,6 +507,7 @@ function book(tab='guide'){
     body=`<p>Keep the crystal core alive through 12 waves. Enemies emerge from the red gate and follow the arrows. Each breach costs core integrity.</p>`+
       field(sector().name+' / '+labels[sector().difficulty],sector().desc)+
       field('Sector stars',medalRule+' Three Normal stars unlock Hard in this sector. Three Hard stars complete it. Each mode keeps your best result.')+
+      field('Shield a tower',raidHelp()+' The first attack comes on wave 3. EMP cannot disarm a planted charge.')+
       field('Wave 12 / '+game.bossSkill.name,'At 70% and 35% boss health, the following ability activates. '+game.bossSkill.detail)+
       field('Deploy','Choose a faction card, then a + site. You can also choose a site first. Build around bends to keep enemies in range longer. Select the hostile count to study a wave.')+roster(false)+
       field('Upgrade and retarget','Select a tower to choose its specialization and a final upgrade. First targets the front of the column, Last the rear, Strong the most remaining health and shields, Fast the highest base speed. Sell for a full refund before firing or 75% of committed credits after.')+
@@ -479,13 +532,14 @@ function book(tab='guide'){
 function act(action){
   const [a,v]=action.split('.');
   tip.hidden=true;
-  if(!['slot','pick','emp','start','upgrade','sell','choose','radio','reply'].includes(a))audio.play('click');
+  if(!['slot','pick','emp','start','upgrade','sell','choose','radio','reply','protect'].includes(a))audio.play('click');
   switch(a){
     case 'sectors':showSectors();break;
     case 'look':look(+v);break;
     case 'visit':travel(+v);break;
     case 'normal':case 'hard':travel(+v,a);break;
     case 'slot':site(+v);break;
+    case 'protect':if(!modal&&marked&&marked===game.charge)game.protect(marked.slot);break;
     case 'pick':pick(v);break;
     case 'start':start();break;
     case 'emp':
@@ -573,6 +627,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('pagehide',save);
 function resize(){
+  marked=null;
   if(modal==='sectors')centerChoice();
   vertical=matchMedia('(max-aspect-ratio:7/10)').matches;
   const stretch=canvas.offsetHeight/746/(canvas.offsetWidth/1600);
@@ -586,7 +641,7 @@ function resize(){
 function frame(now){
   const dt=prev?Math.min(.12,(now-prev)*.001):0;prev=now;
   if(!modal){
-    t+=dt;game.update(dt*speed);
+    t+=dt;game.update(dt,speed);
     if(game.phase==='combat'&&(saveTimer+=dt)>2){saveTimer=0;save()}
     sync();
   }
@@ -595,7 +650,7 @@ function frame(now){
   let focus=slot>=0?slot:over;
   if(focus>=0){
     const tower=game.at(focus),p=game.slots[focus];
-    if(tower||selected){
+    if(!tower?.disabled&&(tower||selected)){
       const stats=game.stats(tower||{type:selected,level:1,slot:focus});
       radius(ctx,p.x,p.y,stats.range,stats.color,t);
     }

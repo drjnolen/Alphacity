@@ -61,8 +61,8 @@
         tier('Shrapnel',150,'122 damage every 1.15s. Blast radius grows to 125.',{damage:122,interval:1.15,splash:125}),
         tier('Aftershock',245,'202 damage every 0.95s in a 150-unit radius.',{damage:202,interval:0.95,splash:150})
       ],[
-        tier('Bunker buster',165,'172 damage. Punches through armor and stuns for 0.35s.',{damage:172,stagger:0.35,pierce:true}),
-        tier('Siege engine',255,'330 damage, +40 range. Stuns for 0.55s.',{damage:330,range:295,stagger:0.55})
+        tier('Bunker buster',165,'172 damage. Pierces armor and stuns for 0.35s. Afterward, the target resists all artillery stuns for 0.9s.',{damage:172,stagger:0.35,pierce:true}),
+        tier('Siege engine',255,'330 damage, +40 range. Stuns for 0.55s. Afterward, the target resists all artillery stuns for 0.9s.',{damage:330,range:295,stagger:0.55})
       ]
     ]
   };
@@ -318,6 +318,8 @@
   const distSq = (a,b) => (a.x-b.x)**2+(a.y-b.y)**2;
   const clone = o => JSON.parse(JSON.stringify(o));
   const step=1/30;
+  const staggerCooldown=27; // 0.9s at 30 Hz, shared by all artillery hitting a unit
+  const raids={normal:[3,6,9,11],hard:[3,5,7,9,11]};
   // Ratings use the final core value, including any repairs earned in a draft.
   const starsFor = ({phase,lives}) => phase!=='victory'||lives<=0 ? 0 :
     lives===20 ? 3 : lives>15 ? 2 : 1;
@@ -365,11 +367,17 @@
         sector, legacyWave,
         phase:'build', difficulty, wave:1, credits:sector==='tangle'?400:300, lives:20, kills:0,
         time:0, elapsed:0, clock:0, serial:0, spawned:0, pulseCD:0,
-        pulseMax:sector==='relay'?16:32, enemies:[], towers:[], choices:[], doctrines:[],backup:null
+        pulseMax:sector==='relay'?16:32, enemies:[], towers:[], choices:[], doctrines:[],backup:null,
+        charge:null,raided:0,lastTarget:-1,deflected:0,lost:0
       };
       this.stateKeys=Object.keys(initial);
       for(const key of this.stateKeys) {
         this[key]=saved && Object.hasOwn(saved,key) ? clone(saved[key]) : initial[key];
+      }
+      // Earlier previews saved wave-long tower shutdowns as "wrecked".
+      for(const tower of this.towers)if(Object.hasOwn(tower,'wrecked')){
+        tower.disabled=tower.wrecked;
+        delete tower.wrecked;
       }
       this.sector=sector;
       this.waves=regions[sector].waves.slice();
@@ -383,6 +391,8 @@
     }
     get remaining() {return this.waves[this.wave-1].total-this.spawned+this.enemies.length;}
     get active() {return this.phase==='build'||this.phase==='combat';}
+    get shieldSeconds() {return this.difficulty==='hard'?2:3;}
+    raidWave(number=this.wave) {return raids[this.difficulty].includes(number);}
     get bossSkill() {
       const [name,detail]=bossSkills[this.sector];
       return {name,detail,triggers};
@@ -411,7 +421,7 @@
     }
     sell(slot) {
       const tower=this.at(slot);
-      if(!this.active||!tower) return false;
+      if(!this.active||!tower||tower.disabled||this.charge?.slot===slot) return false;
       const reward=this.refund(slot);
       this.credits+=reward;
       this.towers.splice(this.towers.indexOf(tower),1);
@@ -420,13 +430,13 @@
     }
     target(slot,mode) {
       const t=this.at(slot);
-      if(!this.active||!t||!Object.hasOwn(score,mode)) return false;
+      if(!this.active||!t||t.disabled||!Object.hasOwn(score,mode)) return false;
       t.target=mode;
       return true;
     }
     options(slot) {
       const t=this.at(slot);
-      if(!t||t.level>=3) return [];
+      if(!t||t.disabled||t.level>=3) return [];
       const paths=t.level===1 ? [0,1] : [t.branch];
       return paths.map(branch=>{
         const {name,cost}=branches[t.type][branch][t.level-1];
@@ -511,11 +521,53 @@
       return true;
     }
 
-    update(dt) {
+    // A launched charge stays attached even if the attacker is killed.
+    // Choose from the closest emplacements and avoid targeting the same
+    // site twice in a row. Identical replays select identical targets.
+    _raid(wave) {
+      if(this.charge){
+        if(--this.charge.ticks<=0){
+          const tower=this.at(this.charge.slot);
+          this.charge=null;
+          if(!tower)return;
+          tower.disabled=true;
+          this.lost++;
+          this.emit({kind:'disable',tower});
+        }
+        return;
+      }
+      if(this.raided===this.wave||!this.raidWave()||this.spawned<Math.ceil(wave.total*.25))return;
+      const enemy=this.enemies.find(e=>e.hp>0&&!e.stun&&e.type!==B);
+      if(!enemy)return;
+      const targets=this.towers.filter(t=>!t.disabled&&!t.locked)
+        .sort((a,b)=>distSq(a,enemy)-distSq(b,enemy)).slice(0,3);
+      if(!targets.length)return;
+      const choices=targets.length>1?targets.filter(t=>t.slot!==this.lastTarget):targets;
+      const tower=choices[(enemy.id+this.kills+this.wave)%choices.length];
+      this.raided=this.wave;
+      this.lastTarget=tower.slot;
+      this.charge={slot:tower.slot,ticks:this.shieldSeconds*30};
+      this.emit({kind:'charge',tower,enemy});
+    }
+    protect(slot) {
+      if(this.phase!=='combat'||!this.charge||this.charge.slot!==slot)return false;
+      const tower=this.at(slot);
+      this.charge=null;
+      this.deflected++;
+      this.emit({kind:'protect',tower});
+      return true;
+    }
+    update(dt,speed=1) {
       if(this.phase!=='combat'||!Number.isFinite(dt)||dt<=0) return;
-      this.clock+=dt;
-      while(this.clock>=step&&this.phase==='combat') {
-        this.clock-=step;
+      // Charge windows always run at 1x. Spend frame time at the speed
+      // applicable to each individual tick, including the first and last.
+      if(![1,2,3].includes(speed))speed=1;
+      while(this.phase==='combat'&&dt>0) {
+        const rate=this.charge?1:speed;
+        const need=(step-this.clock)/rate;
+        if(dt+1e-12<need){this.clock+=dt*rate;break;}
+        dt-=need;
+        this.clock=0;
         this._tick();
       }
     }
@@ -528,6 +580,7 @@
         this._spawn(wave.roster[this.spawned++].type);
       }
       for(const e of this.enemies) {
+        if(e.staggerCD>0)e.staggerCD--;
         if(e.type===B&&e.skillTime>0){
           e.skillTime=Math.max(0,e.skillTime-step);
           if(!e.skillTime) e.immune=e.surge=e.heat=false;
@@ -552,6 +605,7 @@
           e.hp=0;
           this.emit({kind:'leak',enemy:e});
           if(!this.lives) {
+            this.charge=null;
             this.enemies=this.enemies.filter(unit=>unit.hp>0);
             this.phase='defeat';
             this.emit({kind:'defeat'});
@@ -560,7 +614,9 @@
         } else this._position(e,e.distance);
       }
       if(this.sector==='spire'||this.sector==='bliss'||this.sector==='morgue') this._auras();
+      this._raid(wave);
       for(const tower of this.towers) {
+        if(tower.disabled)continue;
         if(tower.locked>0){
           tower.locked=Math.max(0,tower.locked-step);
           if(tower.locked)continue;
@@ -606,7 +662,7 @@
         case 'relay':
         case 'spire': {
           const relay=this.sector==='relay';
-          const targets=this.towers.filter(t=>distSq(t,boss)<=this.stats(t).range**2)
+          const targets=this.towers.filter(t=>!t.disabled&&distSq(t,boss)<=this.stats(t).range**2)
             .sort((a,b)=>relay?distSq(a,boss)-distSq(b,boss):b.spent-a.spent)
             .slice(0,relay?1:2);
           boss.skillTime=3;
@@ -739,7 +795,15 @@
         if(this.sector==='morgue') e.reinforced=false;
         e.slowFactor=s.slow*(boss?0.4:1);
       }
-      if(!e.immune&&s.stagger) e.stun=Math.max(e.stun,s.stagger*(boss?0.35:1));
+      if(!e.immune&&s.stagger&&!e.staggerCD){
+        const duration=s.stagger*(boss ? .35 : 1);
+        if(duration>e.stun){
+          e.stun=duration;
+          // Reserve the full stun, then 27 recovery ticks. EMP has its own
+          // duration and cannot shorten or reset this artillery timer.
+          e.staggerCD=Math.ceil(duration/step)+staggerCooldown;
+        }
+      }
       if(!e.immune&&s.bounty&&(!e.mark||s.exposure>e.exposure||(s.exposure===e.exposure&&s.bounty>=e.bounty))) {
         e.mark=s.duration;
         e.bounty=s.bounty;
@@ -786,6 +850,8 @@
     _removeDead() {
       this.enemies=this.enemies.filter(e=>e.hp>0);
       if(this.remaining>0) return;
+      this.charge=null;
+      for(const tower of this.towers)if(tower.disabled)tower.disabled=false;
       const wave=this.wave;
       if(wave===this.waves.length) {
         this.phase='victory';

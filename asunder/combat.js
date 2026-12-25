@@ -697,6 +697,18 @@
       const {kind,tower:t,reward}=ev;
       const e=this.figure(ev.enemy);
       const col=t?tint[t.type]:tint.node;
+      if(kind==='charge'){
+        this.push('charge',e.x,bodyY(e),'#ff533d',.4,{X:t.x,Y:t.y-32});
+        this.push('sparks',t.x,t.y-36,'#ff762d',.5,{k:10,scale:1.1});
+      }
+      if(kind==='protect'){
+        this.push('guard',t.x,t.y-34,'#5cffe6',.65);
+        this.push('sparks',t.x,t.y-30,'#63fbff',.42,{k:15,scale:1.1});
+      }
+      if(kind==='disable'){
+        this.anim.delete(t);
+        this.push('shutdown',t.x,t.y-28,'#ffbd52',.48);
+      }
       if(kind==='shot') {
         const {type}=t, hits=ev.hits.map(h=>this.figure(h));
         const a=atan2(bodyY(e)-t.y+weaponY(t),e.x-t.x);
@@ -756,14 +768,14 @@
       c=ctx;c.save();c.translate(t.x||0,t.y||0);
       c.lineCap=c.lineJoin='round';
       const {type,level=1,branch=null}=t;
-      const phase=time+(t.slot||0)*3.5;
-      if(t.locked>0)c.globalAlpha=.48;
+      const phase=(t.disabled?0:time)+(t.slot||0)*3.5;
+      if(t.disabled||t.locked>0)c.globalAlpha=.48;
       const idle=(t.slot%2===1?-2.65:-.49)+sin(phase*1.2)*.17;
       const a=angle??this.anim.get(t)?.a??(t.committed===0?idle:t.angle??idle);
       glow('#03041b',0,3,75,43);
       glow('#03041b',10,12,55,29);
       base(type,level,branch);
-      glow(tint[type],0,4,53,15,.3+.1*sin(phase*3));
+      if(!t.disabled)glow(tint[type],0,4,53,15,.3+.1*sin(phase*3));
       if(type==='node'||type==='coin')pillar(type,level,phase,branch);
       else {
         c.translate(0,-weaponY(t));c.rotate(a);if(cos(a)<0)c.scale(1,-1);
@@ -776,7 +788,19 @@
         }
       }
       c.restore();
-      if(t.locked>0){
+      if(t.disabled){
+        c.save();c.translate(t.x,t.y);
+        const amber='#ffc062';
+        oval(null,0,0,52,21,amber,3);
+        shape('#100f1b',[-67,19,-61,13,67,13,67,39,61,45,-67,45],amber,2);
+        c.lineCap='round';c.lineWidth=3;
+        c.beginPath();c.arc(-49,29,8,-.26*PI,1.26*PI);c.stroke();
+        line(amber,3,-49,19,-49,28);
+        c.fillStyle=amber;c.textAlign='center';c.textBaseline='middle';
+        c.font='800 23px Barlow,sans-serif';
+        c.fillText('DISABLED',13,29,94);
+        c.restore();
+      }else if(t.locked>0){
         c.save();c.translate(t.x,t.y);
         oval(null,0,0,51,21,'#ff5575',3);
         c.fillStyle=ink;c.fillRect(-43,-75,86,24);
@@ -889,7 +913,21 @@
         const u=min(.999,f.t/f.len), v=1-u;
         f.t+=dt;
         c.save();c.globalAlpha*=min(1,v*1.55);
-        if(kind==='beam') {
+        if(kind==='charge'){
+          const a=min(1,u*2.3),X=x+(f.X-x)*a,Y=y+(f.Y-y)*a-32*sin(PI*a);
+          line('#460d22',7,x,y,X,Y);
+          line(col,3,x,y,X,Y);
+          glow(col,X,Y,22,22,.95);
+          oval('#fff5ca',X,Y,4);
+        } else if(kind==='shutdown'){
+          // A signal sweeping down the chassis as power cuts out.
+          for(let i=0;i<3;i++)oval(null,x,y-46+u*80-i*10,54*v+9,15*v+2,col,3*v);
+        } else if(kind==='guard'){
+          const r=53+23*sqrt(u);
+          oval('#23f8d622',x,y,r,r,col,3*v);
+          glow(col,x,y,r,r,.56*v);
+          c.translate(x,y);shield(r,time,col);
+        } else if(kind==='beam') {
           const track=f.type==='node'&&f.h.hp>0;
           tracer(f.type,x,y,track?f.h.x:f.X,track?bodyY(f.h):f.Y,u);
         } else if(kind==='sparks') sparks(f,u);
