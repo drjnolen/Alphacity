@@ -15,6 +15,7 @@ const sharedConnectorPages = [
     'airdrop/index.html',
     'swap/index.html',
     'mint/index.html',
+    'mint2/index.html',
     'secrets/index.html',
     'alchemy/index.html',
     'pay/index.html',

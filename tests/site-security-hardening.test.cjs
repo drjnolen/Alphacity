@@ -28,7 +28,7 @@ function listSiteHtmlPages() {
         }
     }
     walk(root);
-    return out.sort();
+    return out.map(page => page.split(path.sep).join('/')).sort();
 }
 
 const allHtmlPages = listSiteHtmlPages();
@@ -37,6 +37,7 @@ const strictNoInlineScriptPages = [
     'staking/index.html',
     'alchemy/index.html',
     'mint/index.html',
+    'mint2/index.html',
     'merch/index.html',
     'launchpad/operator/index.html',
     'sluice/index.html',

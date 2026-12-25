@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 628 194" fill-rule="evenodd">
+  <title>Faction Mint</title>
+  <defs>
+    <linearGradient id="ice" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".6" stop-color="#f5fafc"/>
+      <stop offset="1" stop-color="#c3d3de"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" x2=".08" y1="0" y2="1">
+      <stop stop-color="#99ffff"/>
+      <stop offset=".38" stop-color="#4df6ff"/>
+      <stop offset="1" stop-color="#0ac6ed"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ice)" d="
+    M0 0H86L75 19H24V35H66L55 54H24V85H0Z
+    M46 85 95 0H121L170 85H143L108 22 74 85Z M108 48 119 68H97Z"/>
+  <path fill="url(#ice)" transform="translate(14)" d="
+    M173 0H249V20H184L180 24V61L184 65H249V85H173L156 68V17Z
+    M256 0H349V20H315V85H290V20H256Z
+    M357 0H382V85H357Z
+    M411 0H475L492 17V68L475 85H411L394 68V17Z M423 20 418 25V60L423 65H463L468 60V25L463 20Z
+    M504 0H531L590 55V0H614V85H588L528 30V85H504Z"/>
+  <path fill="url(#neon)" d="
+    M0 98H33L66 150 99 98H132V194H105V135L68 192H63L27 135V194H0Z
+    M146 98H174V194H146Z
+    M188 98H219L285 159V98H312V194H282L215 132V194H188Z
+    M322 98H429V121H390V194H361V121H322Z"/>
+</svg>

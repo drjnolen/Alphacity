@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#030911">
+    <meta name="description" content="Explore the seven factions of Alpha City's Citizen NFT collection on Sui. Trace a signal through the Overcity or the Underground before minting opens.">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <title>Faction Mint — Alpha City</title>
+    <link rel="canonical" href="https://alphacity.tech/mint2/">
+    <meta property="og:title" content="Faction Mint — Alpha City">
+    <meta property="og:image" content="https://alphacity.tech/mint2/assets/alpha-city.webp">
+    <link rel="icon" href="/mint2/assets/alpha.svg">
+    <link rel="preload" href="/mint2/assets/alpha-city.webp" as="image" fetchpriority="high">
+    <link rel="stylesheet" href="/mint2/style.css">
+    <script defer src="/shared/telemetry-config.js"></script>
+    <script defer src="/shared/telemetry.js"></script>
+    <script defer src="/shared/wallet-sync.js"></script>
+    <script defer src="/shared/wallet-connector.js"></script>
+    <script defer src="/shared/sui-client.js"></script>
+    <script defer src="/mint2/app.js"></script>
+</head>
+<body>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+        <symbol id="lock" viewBox="0 0 24 24">
+            <path d="M6.5 10V7a5.5 5.5 0 1 1 11 0v3"/><rect x="4" y="10" width="16" height="12" rx="2"/><path d="M12 15v2"/>
+        </symbol>
+        <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+        <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+        <symbol id="arrow" viewBox="0 0 24 24"><path d="M2 12h19m-8-8 8 8-8 8"/></symbol>
+        <symbol id="drop" viewBox="0 0 24 24">
+            <path d="M12 1.5C10.2 4.6 4.3 11.1 4.3 15a7.7 7.7 0 0 0 15.4 0c0-3.9-5.9-10.4-7.7-13.5Z"/>
+            <path d="M8.1 7.4C5.7 14 17.7 12.1 16 21"/>
+        </symbol>
+        <symbol id="wave" viewBox="0 0 26 22">
+            <path d="M1 9v4"/><path d="M5 6v10"/><path d="M9 2v18"/><path d="M13 7v8"/>
+            <path d="M17 4v14"/><path d="M21 6v10"/><path d="M25 9v4"/>
+        </symbol>
+    </svg>
+    <header class="container">
+        <a class="brand" href="/" aria-label="Alpha City home"><img src="/mint2/assets/alpha.svg" alt="">Alpha City</a>
+        <nav aria-label="Mint controls">
+            <button class="sound" aria-pressed="false" aria-label="City ambience">
+                <svg class="icon"><use href="#wave"/></svg><span>Sound off</span>
+            </button>
+            <span class="separator"></span>
+            <button id="info-button" aria-haspopup="dialog">
+                <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-9v.5"/></svg>Mint info
+            </button>
+        </nav>
+    </header>
+
+    <main>
+        <section class="hero" aria-labelledby="title">
+            <div class="sky" aria-hidden="true">
+                <img id="city" alt="" src="/mint2/assets/alpha-city.webp" fetchpriority="high">
+                <canvas id="rain"></canvas>
+            </div>
+            <div class="container">
+                <div class="hero-content">
+                    <p class="kicker"><span class="stripes"></span>Citizen NFT Collection</p>
+                    <h1 id="title"><img src="/mint2/assets/title.svg" alt="Faction Mint" width="628" height="194"></h1>
+                    <p class="tagline">Seven factions. One city. Choose your allegiance.</p>
+                    <div class="actions">
+                        <button id="connect-wallet-btn" class="primary" disabled>Connect wallet</button>
+                        <button id="play">
+                            <svg class="icon" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13.5"/><path fill="currentColor" stroke="none" d="M12 9.6 21 15l-9 5.4Z"/></svg>
+                            <span>Play intro</span>
+                        </button>
+                    </div>
+                    <p id="feedback" role="status"></p>
+                </div>
+            </div>
+        </section>
+
+        <section class="container factions" aria-labelledby="factions-heading" id="factions">
+            <div class="section-title">
+                <h2 id="factions-heading" tabindex="-1">The factions</h2>
+                <div class="rule"></div>
+                <div id="filters" role="group" aria-label="Filter factions by allegiance">
+                    <button aria-pressed="true" data-side="all">All</button>
+                    <button aria-pressed="false" data-side="underground">Underground</button>
+                    <button aria-pressed="false" data-side="overcity">Overcity</button>
+                </div>
+            </div>
+            <div id="roster"></div>
+            <noscript>Enable JavaScript to explore all seven factions and connect a Sui wallet. All faction mints are locked.</noscript>
+        </section>
+    </main>
+    <footer class="container">
+        <span><svg class="icon"><use href="#drop"/></svg>Sui Mainnet</span>
+        <a href="https://x.com/alphacity_AI" target="_blank" rel="noopener noreferrer">Follow Alpha City on X <svg class="icon external"><use href="#arrow"/></svg></a>
+    </footer>
+
+    <template id="faction-template">
+        <button class="card" aria-haspopup="dialog">
+            <img class="portrait" alt="">
+            <span class="card-copy">
+                <svg class="emblem" viewBox="0 0 40 40" aria-hidden="true"><path fill-rule="evenodd"/></svg>
+                <span class="name"></span>
+                <span class="locked"><svg class="icon"><use href="#lock"/></svg>Locked</span>
+            </span>
+        </button>
+    </template>
+
+    <dialog id="profile" aria-labelledby="faction-name">
+        <button class="close" aria-label="Close faction"><svg class="icon"><use href="#close"/></svg></button>
+        <div class="dossier">
+            <div class="art"><img alt=""><svg class="emblem" viewBox="0 0 40 40" aria-hidden="true"><path fill-rule="evenodd"/></svg></div>
+            <div class="details">
+                <div aria-live="polite">
+                    <p class="kicker"><span class="stripes"></span><span id="allegiance"></span></p>
+                    <h2 id="faction-name"></h2>
+                    <p id="district"></p>
+                    <p id="lore"></p>
+                </div>
+                <dl>
+                    <div><dt>Mint price</dt><dd>Unannounced</dd></div>
+                    <div><dt>Release date</dt><dd>Unannounced</dd></div>
+                </dl>
+                <button class="mint" disabled><svg class="icon"><use href="#lock"/></svg>Mint locked</button>
+                <div class="switcher">
+                    <button id="previous" aria-label="Previous faction"><svg class="icon"><use href="#right"/></svg></button>
+                    <span id="position"></span>
+                    <button id="next" aria-label="Next faction"><svg class="icon"><use href="#right"/></svg></button>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="intro" aria-labelledby="intro-title">
+        <div class="intro-top container">
+            <button class="sound" aria-pressed="false" aria-label="City ambience">
+                <svg class="icon"><use href="#wave"/></svg><span>Sound off</span>
+            </button>
+            <button class="close">Skip intro <svg class="icon"><use href="#right"/></svg></button>
+        </div>
+        <div class="sequence">
+            <p class="kicker" id="signal"></p>
+            <h2 id="intro-title" tabindex="-1"></h2>
+            <p id="story"></p>
+            <div id="paths" hidden>
+                <button data-side="underground">
+                    <span>Underground</span>
+                    <small>Intercept the rebel broadcast</small>
+                    <svg class="icon"><use href="#arrow"/></svg>
+                </button>
+                <button data-side="overcity">
+                    <span>Overcity</span>
+                    <small>Answer the Spire’s call</small>
+                    <svg class="icon"><use href="#arrow"/></svg>
+                </button>
+            </div>
+            <div id="scan" aria-hidden="true">
+                <div class="dial"><img src="/mint2/assets/alpha.svg" alt=""></div>
+                <span id="progress"></span>
+            </div>
+        </div>
+    </dialog>
+
+    <dialog id="info" aria-labelledby="info-title">
+        <button class="close" aria-label="Close mint info"><svg class="icon"><use href="#close"/></svg></button>
+        <p class="kicker"><span class="stripes"></span>Citizen NFT Collection</p>
+        <h2 id="info-title">Mint info</h2>
+        <h3>When can I mint?</h3>
+        <p>All seven faction mints are locked. Follow Alpha City for release dates, prices and supply for each faction.</p>
+        <h3>What does connecting do?</h3>
+        <p>Connect a Sui wallet to enter the city and trace a faction signal. This preview doesn’t ask for a signature or payment. You can also play the intro without connecting.</p>
+        <h3>Can I change sides?</h3>
+        <p>Yes. Your choice only changes which factions you see first. Select All to explore both sides of the city.</p>
+        <a class="primary" href="https://x.com/alphacity_AI" target="_blank" rel="noopener noreferrer">Follow Alpha City on X <svg class="icon external"><use href="#arrow"/></svg></a>
+    </dialog>
+    <audio preload="none" loop src="/mint2/assets/rooftop.mp3"></audio>
+</body>
+</html>
