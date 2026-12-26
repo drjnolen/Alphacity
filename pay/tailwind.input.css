@@ -2,5 +2,7 @@
 @import 'tailwindcss/utilities.css' source(none);
 @config './tailwind.config.cjs';
 @source './index.html';
+@source './app.js';
 @source './request/index.html';
+@source './request/app.js';
 @source '../shared/wallet-connector.js';

@@ -245,12 +245,13 @@
         cancelAnimationFrame(rainFrame);
         canvas.width = canvas.clientWidth;
         canvas.height = canvas.clientHeight;
-        if (inView && !motion.matches && !$('dialog[open]') && canvas.width && canvas.height) {
+        if (inView && !document.hidden && !motion.matches && !$('dialog[open]') && canvas.width && canvas.height) {
             rainFrame = requestAnimationFrame(rain);
         }
     }
     $('.hero').addEventListener('pointermove', e => { wind = .36 * (.5 - e.clientX / innerWidth); });
     window.addEventListener('resize', syncRain);
+    document.addEventListener('visibilitychange', syncRain);
     motion.addEventListener('change', syncRain);
     const watchDialogs = new MutationObserver(syncRain);
     for (const dialog of all('dialog')) watchDialogs.observe(dialog, { attributes: true, attributeFilter: ['open'] });

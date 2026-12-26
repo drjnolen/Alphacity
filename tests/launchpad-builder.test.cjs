@@ -7,14 +7,16 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const page = fs.readFileSync(path.join(root, 'launchpad', 'index.html'), 'utf8');
+const redirect = fs.readFileSync(path.join(root, 'launchpad', 'redirect.js'), 'utf8');
 const source = fs.readFileSync(path.join(root, 'launchpad', 'operator-app.js'), 'utf8');
 const storage = fs.readFileSync(path.join(root, 'launchpad', 'draft-store.js'), 'utf8');
 
 test('launchpad is a six-step project builder and legacy public links move to mint', () => {
     for (const label of ['Collection', 'Items', 'Mint phases', 'Payouts', 'Review', 'Prepare']) assert.match(page, new RegExp(label));
     assert.match(page, /Alpha City Launchpad/);
-    assert.match(page, /target = new URL\('\/mint\/'/);
-    assert.match(page, /params\.get\('mode'\) !== 'edit'/);
+    assert.match(page, /src="\/launchpad\/redirect\.js"/);
+    assert.match(redirect, /target = new URL\('\/mint\/'/);
+    assert.match(redirect, /params\.get\('mode'\) !== 'edit'/);
     assert.match(page, /\/launchpad\/operator-app\.js/);
     assert.match(page, /\/launchpad\/tailwind\.css/);
     assert.doesNotMatch(page, /cdn\.tailwindcss\.com/);
@@ -43,7 +45,8 @@ test('builder supports phase CRUD, allowlist imports, exact royalties, validatio
     assert.match(source, /platformFeeBps:\s*0/);
     assert.match(source, /core\.validateMediaBaseUrl/);
     assert.match(source, /requireMediaSignatures: true/);
-    assert.match(source, /file\.slice\(0, 16\)\.arrayBuffer/);
+    assert.match(source, /core\.readMediaSignatures/);
+    assert.match(fs.readFileSync(path.join(root, 'shared', 'launchpad-core.js'), 'utf8'), /file\.slice\(0, 16\)\.arrayBuffer/);
     assert.match(source, /assignment-policy-equivalent/);
     assert.match(source, /\['collection-name', 'collection-slug', 'hero-file'\]\.includes\(element\.id\)/);
     assert.match(page, /equivalent mint value/);

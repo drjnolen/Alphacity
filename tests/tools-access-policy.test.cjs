@@ -6,7 +6,7 @@ const test = require('node:test');
 const root = path.join(__dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 const gate = read('shared/tools-gate.js');
-const tools = read('tools/index.html');
+const tools = read('tools/index.html') + read('tools/app.js');
 const intel = read('intel/index.html');
 const airdrop = read('airdrop/index.html');
 const pay = read('pay/index.html');

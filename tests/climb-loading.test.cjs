@@ -71,7 +71,7 @@ test('each district has distinct artwork and default operation artwork stays bel
 test('prefetched assets cannot open a fresh session before ownership and the final balance check',async()=>{
  const address='0x'+'a'.repeat(64),elements=new Map();let onChange,sign,loads=0,mounts=0,reads=0,verified=0;
  const source=fs.readFileSync('climb/gate-source.js','utf8').replace(/^import .*;$/gm,'');
- const ctx={createLeaderboardClient:()=>({}),TextEncoder,crypto:{randomUUID:()=> 'test-nonce'},location:{origin:'https://alphacity.tech'},queueMicrotask,setInterval(){},sessionStorage:{},
+ const ctx={createLeaderboardClient:()=>({}),TextEncoder,crypto:{randomUUID:()=> 'test-nonce'},location:{origin:'https://alphacity.tech'},queueMicrotask,setInterval(){},setTimeout,clearTimeout,get sessionStorage(){throw Error('blocked');},
   readAccessCache:()=>null,writeAccessCache(){},formatCity:String,fetchEligibility:async()=>{reads++;return {allowed:true,liquid:5000000n,staked:0n};},
   verifyPersonalMessageSignature:async()=>{verified++;},createGameLoader:()=>async()=>{loads++;return {mountGame(){mounts++;return ()=>{};}};},
   document:{getElementById(id){if(!elements.has(id))elements.set(id,{addEventListener(_,fn){this.click=fn;}});return elements.get(id);},addEventListener(){}},

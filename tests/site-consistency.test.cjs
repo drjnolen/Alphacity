@@ -52,7 +52,7 @@ test('all gated tool headers link back to the Tools Portal with the same label',
 
 test('same-page wallet changes immediately recheck the CITY tools gate', () => {
     const gate = read('shared/tools-gate.js');
-    const sync = read('shared/wallet-sync.js');
+    const sync = read('shared/wallet-connector.js');
     assert.match(gate, /addEventListener\('alphacity-wallet-change', checkWalletSession\)/);
     assert.match(sync, /new CustomEvent\('alphacity-wallet-change'/);
 });

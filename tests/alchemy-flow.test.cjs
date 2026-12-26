@@ -326,3 +326,21 @@ test('prepares one simulated LOFI transaction and refuses execution after a targ
     assert.equal(signed, false);
     assert.equal(a.state.prepared, null);
 });
+
+test('failed and uncertain receipts do not show success or leave a reusable Alchemy transaction', async () => {
+    for (const confirmation of [null, { digest: 'abc', status: 'failure', error: 'Rejected on-chain' }]) {
+        const a = app();
+        a.state.address = '0x123';
+        a.state.prepared = { tx: {}, targetType: a.state.target.coinType, address: a.state.address, preparedAt: Date.now() };
+        a.element('success-panel').hidden = true;
+        a.state.walletConnector = { async signAndExecuteTransaction() { return { digest: 'abc', status: 'unknown' }; } };
+        a.window.AlphaCitySui = { getTransactionReceipt: result => result, grpcClient: {
+            async waitForTransaction() { if (confirmation) return confirmation; throw new Error('timeout'); },
+        } };
+        await a.executeAlchemy();
+        assert.equal(a.state.prepared, null);
+        assert.equal(a.element('confirm-button').disabled, true);
+        assert.equal(a.element('success-panel').hidden, true);
+        assert.match(a.element('alchemy-status').textContent, confirmation ? /Rejected on-chain/ : /Check transaction abc/);
+    }
+});

@@ -9,7 +9,7 @@ const root = path.resolve(__dirname, '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
 test('Tools is a public catalog with truthful access labels', () => {
-    const page = read('tools/index.html');
+    const page = read('tools/index.html') + read('tools/app.js');
     assert.match(page, /id="tools-catalog"/);
     assert.match(page, /Browse the complete catalog without connecting/);
     assert.match(page, /href="\/alchemy\/"[^>]*data-telemetry-tool="alchemy"[^>]*data-telemetry-access="free"/);

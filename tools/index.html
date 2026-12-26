@@ -8,15 +8,15 @@
     <title>Ecosystem Tools Portal - Alpha City</title>
     <meta name="description" content="Explore Alpha City tools for Sui intelligence, wallet cleanup, vesting, airdrops, payments, staking, and NFT launches.">
     <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
     <script defer src="/shared/telemetry-config.js"></script>
     <script defer src="/shared/telemetry.js"></script>
 
     <!-- Shared wallet connection sync and tools gating -->
-    <script src="/shared/wallet-sync.js"></script>
-    <script src="/shared/wallet-connector.js"></script>
-    <script src="/shared/sui-client.js"></script>
-    <script src="/shared/tools-gate.js"></script>
+    <script defer src="/shared/wallet-sync.js"></script>
+    <script defer src="/shared/wallet-connector.js"></script>
+    <script defer src="/shared/sui-client.js"></script>
+    <script defer src="/shared/tools-gate.js"></script>
 
     <!-- Load Inter font -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -325,169 +325,6 @@
     </footer>
 
     <!-- Wallet & UI Logic -->
-    <script>
-        const GATE_MAX_CITY        = 1000000;
-
-        let connectedAddress = null;
-
-        // Elements
-        const connectBtn  = document.getElementById('connect-wallet-btn');
-        const ctaConnectBtn = document.getElementById('cta-connect-btn');
-
-        const viewDisconnected = document.getElementById('view-disconnected');
-        const viewLocked       = document.getElementById('view-locked');
-        const viewUnlocked     = document.getElementById('view-unlocked');
-        const redirectBanner   = document.getElementById('redirect-banner');
-        const errorBanner      = document.getElementById('error-banner');
-        const errorBannerText  = document.getElementById('error-banner-text');
-
-        const lockedAddress = document.getElementById('locked-address-text');
-        const lockedLiquid  = document.getElementById('locked-liquid');
-        const lockedStaked  = document.getElementById('locked-staked');
-        const lockedTotal   = document.getElementById('locked-total');
-        const progressText  = document.getElementById('progress-text');
-        const progressBar   = document.getElementById('progress-bar');
-        const lockedRemaining = document.getElementById('locked-remaining-text');
-
-        // URL Params
-        const urlParams = new URLSearchParams(window.location.search);
-        const redirectPath = safeInternalRedirect(urlParams.get('redirect'));
-        let redirectTimer = null;
-
-        function safeInternalRedirect(value) {
-            if (!value) return '';
-            try {
-                const target = new URL(value, window.location.origin);
-                if (target.origin !== window.location.origin || !target.pathname.startsWith('/')) return '';
-                return `${target.pathname}${target.search}${target.hash}`;
-            } catch (_) {
-                return '';
-            }
-        }
-
-        function shortAddr(address) {
-            return (!address || address.length < 11)
-                ? address
-                : address.slice(0, 6) + '...' + address.slice(-4);
-        }
-
-        function formatRawAmount(rawStr) {
-            const raw = BigInt(rawStr || '0');
-            const formatted = Number(raw) / (10 ** 9);
-            return formatted.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-        }
-
-        // Define the state updater function
-        function updateGateUI(data) {
-            if (!data.connected) {
-                // Show disconnected view
-                viewDisconnected.classList.remove('hidden');
-                viewLocked.classList.add('hidden');
-                viewUnlocked.classList.add('hidden');
-                redirectBanner.classList.add('hidden');
-                clearTimeout(redirectTimer);
-                redirectTimer = null;
-                
-                connectedAddress = null;
-                return;
-            }
-
-            connectedAddress = data.address;
-
-            if (data.isAllowed) {
-                // Show unlocked view
-                viewDisconnected.classList.add('hidden');
-                viewLocked.classList.add('hidden');
-                viewUnlocked.classList.remove('hidden');
-
-                if (redirectPath) {
-                    redirectBanner.classList.remove('hidden');
-                    clearTimeout(redirectTimer);
-                    redirectTimer = setTimeout(() => {
-                        window.location.href = redirectPath;
-                    }, 1500);
-                }
-            } else {
-                // Show locked view
-                viewDisconnected.classList.add('hidden');
-                viewLocked.classList.remove('hidden');
-                viewUnlocked.classList.add('hidden');
-                redirectBanner.classList.add('hidden');
-                clearTimeout(redirectTimer);
-                redirectTimer = null;
-
-                // Fill balances
-                lockedAddress.textContent = shortAddr(data.address);
-                
-                const liquidAmt = Number(BigInt(data.liquid)) / (10 ** 9);
-                const stakedAmt = Number(BigInt(data.staked)) / (10 ** 9);
-                const totalAmt = liquidAmt + stakedAmt;
-
-                lockedLiquid.textContent = liquidAmt.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' CITY';
-                lockedStaked.textContent = stakedAmt.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' CITY';
-                lockedTotal.textContent = totalAmt.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' CITY';
-
-                const pct = Math.min(100, Math.floor((totalAmt / GATE_MAX_CITY) * 100));
-                progressText.textContent = `${pct}%`;
-                progressBar.style.width = `${pct}%`;
-
-                const remaining = Math.max(0, GATE_MAX_CITY - totalAmt);
-                lockedRemaining.textContent = remaining.toLocaleString(undefined, { maximumFractionDigits: 2 });
-            }
-        }
-
-        // Listen for updates from tools-gate.js script
-        window.addEventListener('alphacity-gate-update', (e) => {
-            updateGateUI(e.detail);
-        });
-
-        // Check if tools-gate.js already resolved the state before this script ran
-        if (window.alphacityGate) {
-            updateGateUI(window.alphacityGate);
-        }
-
-        const walletConnector = window.AlphaCityWalletConnector.create({
-            button: connectBtn,
-            onChange(session) {
-                connectedAddress = session?.address || null;
-            }
-        });
-
-        ctaConnectBtn.addEventListener('click', () => {
-            walletConnector.connect().catch(error => {
-                errorBannerText.textContent = error?.message || 'Wallet connection failed.';
-                errorBanner.classList.remove('hidden');
-            });
-        });
-
-        document.getElementById('refresh-balance-btn').addEventListener('click', () => {
-            sessionStorage.removeItem('alphacity_gate_address');
-            sessionStorage.removeItem('alphacity_gate_status');
-            sessionStorage.removeItem('alphacity_gate_liquid');
-            sessionStorage.removeItem('alphacity_gate_staked');
-            sessionStorage.removeItem('alphacity_gate_threshold');
-            window.location.reload();
-        });
-
-        // Close error banner click event
-        document.getElementById('error-banner-close').addEventListener('click', () => {
-            errorBanner.classList.add('hidden');
-        });
-
-        // Listen for updates from tools-gate.js script for errors
-        window.addEventListener('alphacity-gate-error', (e) => {
-            errorBannerText.textContent = e.detail || 'Failed to query Sui mainnet balances. Please verify connection and try again.';
-            errorBanner.classList.remove('hidden');
-        });
-
-        // Check for error parameters on page load
-        const errorReason = urlParams.get('reason');
-        const errorMessage = urlParams.get('error');
-        if (errorReason === 'rpc_error') {
-            errorBannerText.textContent = errorMessage || 'Failed to query Sui mainnet balances. Please verify connection and try again.';
-            errorBanner.classList.remove('hidden');
-        }
-
-    </script>
+    <script defer src="/tools/app.js"></script>
 </body>
 </html>

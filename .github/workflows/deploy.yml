@@ -66,14 +66,16 @@ jobs:
           OPENAI_PROXY_URL: ${{ vars.OPENAI_PROXY_URL || secrets.OPENAI_PROXY_URL }}
         run: node scripts/build-service-config.mjs
 
+      - name: Stage public files and finalize script policies
+        run: node scripts/stage-pages.mjs
+
       - name: Setup Pages
         uses: actions/configure-pages@v6
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          # Upload the entire repository root (all static files)
-          path: '.'
+          path: '_site'
 
       - name: Deploy to GitHub Pages
         id: deployment

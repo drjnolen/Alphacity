@@ -236,15 +236,6 @@ function explorerUrl(digest) {
     return `https://suivision.xyz/txblock/${encodeURIComponent(digest)}`;
 }
 
-function transactionFailure(result) {
-    const failed = result?.FailedTransaction;
-    if (failed) return failed.error?.message || failed.error || 'The transaction failed on-chain.';
-    const status = result?.effects?.status || result?.Transaction?.effects?.status;
-    const value = status?.status || status?.success;
-    if (value === false || String(value || '').toLowerCase() === 'failure') return status?.error || 'The transaction failed on-chain.';
-    return '';
-}
-
 function showStatus(message, type = 'info', link) {
     const element = byId('mint-status');
     const styles = {
@@ -609,7 +600,7 @@ function renderPhases() {
         const schedule = phase.startTimeMs ? `${formatDate(phase.startTimeMs)}${phase.endTimeMs ? ` – ${formatDate(phase.endTimeMs)}` : ''}` : (raw.description || 'Schedule to be announced');
         return `<article class="rounded-2xl border ${active ? 'border-blue-400/35 bg-blue-400/10' : 'border-white/5 bg-dark-bg/55'} p-4">
             <div class="flex flex-wrap items-start justify-between gap-3"><div><div class="flex flex-wrap items-center gap-2"><h3 class="font-bold text-white">${escapeHtml(phase.name)}</h3>${phase.allowlistOnly ? '<span class="rounded-full bg-violet-400/10 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-violet-200">Allowlist</span>' : ''}</div><p class="mt-1 text-sm text-dark-text-secondary">${escapeHtml(schedule)}</p></div><span class="rounded-full px-2.5 py-1 text-xs font-semibold ${active ? 'bg-green-400/15 text-green-300' : 'bg-gray-700 text-gray-300'}">${escapeHtml(badge)}</span></div>
-            <div class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-gray-300"><span>${formatSui(phase.priceMist)}</span><span>${phase.walletLimit || '—'} per wallet</span>${phase.allocation ? `<span>${numberFormat(phase.minted)} / ${numberFormat(phase.allocation)} stage mints</span>` : ''}</div>
+            <div class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-gray-300"><span>${formatSui(phase.priceMist)}</span><span>${escapeHtml(phase.walletLimit || '—')} per wallet</span>${phase.allocation ? `<span>${numberFormat(phase.minted)} / ${numberFormat(phase.allocation)} stage mints</span>` : ''}</div>
         </article>`;
     }).join('');
 }
@@ -673,11 +664,9 @@ function renderMintButton() {
     button.disabled = state.busy;
     button.className = enabled;
     button.textContent = state.busy ? 'Checking latest mint state…' : `Mint ${state.quantity} for ${formatSui(total)}`;
-    caption.textContent = eligibility?.status === 'unknown'
-        ? 'The wallet-limit precheck is unavailable; the collection contract will still enforce the public stage limit.'
-        : state.activeStage.allowlistOnly
-            ? 'This wallet is eligible for the active on-chain allowlist stage.'
-            : 'The collection contract enforces payment, inventory, and wallet limits on Sui.';
+    caption.textContent = state.activeStage.allowlistOnly
+        ? 'This wallet is eligible for the active on-chain allowlist stage.'
+        : 'The collection contract enforces payment, inventory, and wallet limits on Sui.';
 }
 
 function renderCollection() {
@@ -698,8 +687,6 @@ function renderCollection() {
             : isManagedDrop() && state.activeStage?.startTimeMs > Date.now()
                 ? 'Upcoming'
                 : collection.statusLabel || 'Coming Soon';
-    byId('hero-image').src = collection.heroImageResolved || '';
-    byId('hero-image').alt = `${collection.name || 'Collection'} artwork`;
     byId('eyebrow').textContent = collection.eyebrow || 'Official Alpha City Mint';
     byId('headline').textContent = collection.headline || collection.name || 'Alpha City collection';
     byId('tagline').textContent = collection.tagline || collection.description || '';
@@ -723,8 +710,6 @@ function renderCollection() {
             ? 'This wallet is not eligible for the active stage'
             : `Up to ${maximum} per transaction`;
     renderPhases();
-    renderGallery();
-    renderDetails();
     renderBalance();
     renderMintButton();
 }
@@ -756,10 +741,18 @@ async function loadCollection(id) {
     const collectionUrl = state.collectionUrl;
     const collection = await fetchJson(collectionUrl);
     if (epoch !== state.collectionEpoch) return;
-    collection.heroImageResolved = resolveUrl(collection.heroImage, collectionUrl);
-    collection.galleryResolved = await loadGallery(collection);
-    if (epoch !== state.collectionEpoch) return;
+    byId('hero-image').src = resolveUrl(collection.heroImage, collectionUrl);
+    byId('hero-image').alt = (collection.name || 'Collection') + ' artwork';
+    byId('gallery-section').classList.add('hidden');
+    // Gallery media and traits do not affect eligibility. Start the independent
+    // request now and render it once instead of rebuilding it on every refresh.
+    loadGallery(collection).then(gallery => {
+        if (epoch !== state.collectionEpoch) return;
+        collection.galleryResolved = gallery;
+        renderGallery();
+    }).catch(error => console.warn('[mint] Gallery could not be loaded:', error));
     state.collection = collection;
+    renderDetails();
     state.quantity = 1;
     state.onchain = null;
     state.activeStage = null;
@@ -800,9 +793,9 @@ async function mint() {
         if (onchain?.paused) throw new Error('This mint is currently paused.');
         if (!onchain?.published) throw new Error('This collection is not published for minting yet.');
         if (!stage || phaseState(stage, Date.now()) !== 'active') throw new Error('There is no active mint stage right now.');
-        if (eligibility?.status !== 'eligible') throw new Error('The on-chain wallet allowance could not be verified. No transaction was submitted.');
         if (eligibility?.status === 'ineligible') throw new Error('This wallet is not included in the active stage allowlist.');
-        if (eligibility?.status === 'eligible' && eligibility.remaining < quantity) throw new Error('This quantity exceeds the wallet’s remaining stage allowance.');
+        if (eligibility?.status !== 'eligible') throw new Error('The on-chain wallet allowance could not be verified. No transaction was submitted.');
+        if (eligibility.remaining < quantity) throw new Error('This quantity exceeds the wallet’s remaining stage allowance.');
         if (quantity > maxQuantityFor(onchain, stage, eligibility, null)) throw new Error('This quantity exceeds the remaining mint allowance or inventory.');
         const totalMist = BigInt(stage.priceMist) * BigInt(quantity);
         if (balanceMist != null && balanceMist <= totalMist) throw new Error('Your wallet does not have enough SUI for the mint price plus gas.');
@@ -821,9 +814,12 @@ async function mint() {
             ],
         });
         assertCurrentMintSnapshot(snapshot);
+        const { getTransactionReceipt } = window.AlphaCitySui;
+        if (!getTransactionReceipt) throw new Error('Reload to update the Sui client before minting.');
         const result = await connector.signAndExecuteTransaction(transaction);
-        submittedDigest = result?.digest || result?.Transaction?.digest || result?.effects?.transactionDigest || '';
-        const immediateFailure = transactionFailure(result);
+        const receipt = getTransactionReceipt(result);
+        submittedDigest = receipt.digest;
+        const immediateFailure = receipt.error;
         if (immediateFailure) {
             if (submittedDigest) {
                 showStatus(`Transaction failed on-chain: ${immediateFailure}`, 'error', explorerUrl(submittedDigest));
@@ -844,7 +840,12 @@ async function mint() {
             showStatus('Mint submitted, but confirmation is uncertain. Check the receipt before trying again.', 'info', explorerUrl(submittedDigest));
             return;
         }
-        const confirmedFailure = transactionFailure(confirmed);
+        const confirmation = getTransactionReceipt(confirmed);
+        if (confirmation.status === 'unknown' || confirmation.digest !== submittedDigest) {
+            showStatus('Mint submitted, but confirmation is uncertain. Check the receipt before trying again.', 'info', explorerUrl(submittedDigest));
+            return;
+        }
+        const confirmedFailure = confirmation.error;
         if (confirmedFailure) {
             showStatus(`Transaction failed on-chain: ${confirmedFailure}`, 'error', explorerUrl(submittedDigest));
             return;
@@ -888,7 +889,7 @@ function initializeWallet() {
 }
 
 async function refreshLiveState() {
-    if (!state.collection || state.refreshPromise || state.busy) return state.refreshPromise;
+    if (!state.collection || !isManagedDrop() || state.refreshPromise || state.busy) return state.refreshPromise;
     const collectionId = state.collectionId;
     state.refreshPromise = (async () => {
         await refreshOnchain();

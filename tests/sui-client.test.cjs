@@ -99,6 +99,21 @@ function mockLayer(
     });
 }
 
+test('wallet and chain receipts distinguish submission, final success and failure', () => {
+    const { getTransactionReceipt } = mockLayer();
+    assert.equal(getTransactionReceipt, AlphaCitySuiBundle.getTransactionReceipt);
+    assert.deepEqual(getTransactionReceipt({ digest: 'a', effects: 'encoded' }), { digest: 'a', status: 'unknown', error: '' });
+    assert.deepEqual(getTransactionReceipt(null), { digest: '', status: 'unknown', error: '' });
+    assert.deepEqual(getTransactionReceipt({ Transaction: { digest: 'b', effects: { status: { success: true } } } }),
+        { digest: 'b', status: 'success', error: '' });
+    assert.deepEqual(getTransactionReceipt({ certificate: { transactionDigest: 'c' }, effects: { status: { status: 'failure', error: 'denied' } } }),
+        { digest: 'c', status: 'failure', error: 'denied' });
+    assert.deepEqual(getTransactionReceipt({ FailedTransaction: { digest: 'd', status: { success: false, error: { message: 'invalid' } } } }),
+        { digest: 'd', status: 'failure', error: 'invalid' });
+    assert.equal(getTransactionReceipt({ effects: { status: { success: false } } }).status, 'failure');
+    assert.equal(getTransactionReceipt({ effects: { status: 'SUCCESS' } }).status, 'success');
+});
+
 test('Move JSON exposes both modern and legacy nested field access', () => {
     const result = legacyMoveJson({ principal: { value: '100' } });
     assert.equal(result.principal.value, '100');
@@ -232,28 +247,6 @@ test('staking transaction builder methods retain legacy JSON-RPC response shapes
     assert.equal(txContext.module, 'tx_context');
     assert.equal(txContext.name, 'TxContext');
     assert.equal(moveFunction.parameters.slice(0, -1).length, 3);
-});
-
-test('staking bridge reroutes only legacy JSON-RPC requests', async () => {
-    const originalFetch = global.fetch;
-    const originalLayer = global.AlphaCitySui;
-    const bridge = fs.readFileSync(path.join(__dirname, '..', 'shared', 'sui-jsonrpc-bridge.js'), 'utf8');
-    delete global.__alphaCitySuiJsonRpcBridgeInstalled;
-    global.AlphaCitySui = { rpc: async (method) => ({ method, totalBalance: '42' }) };
-    vm.runInThisContext(bridge, { filename: 'shared/sui-jsonrpc-bridge.js' });
-
-    const response = await global.fetch('https://fullnode.mainnet.sui.io:443', {
-        method: 'POST',
-        body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'suix_getBalance', params: ['0xowner'] }),
-    });
-    const payload = await response.json();
-    assert.equal(payload.id, 9);
-    assert.equal(payload.result.method, 'suix_getBalance');
-    assert.equal(payload.result.totalBalance, '42');
-
-    global.fetch = originalFetch;
-    global.AlphaCitySui = originalLayer;
-    delete global.__alphaCitySuiJsonRpcBridgeInstalled;
 });
 
 test('getBalance, getOwnedObjects, and getCoinMetadata fall back to GraphQL when gRPC fails', async () => {

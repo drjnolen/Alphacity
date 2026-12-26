@@ -29,7 +29,7 @@ function normalizeCoinType(value) {
     if (!raw || raw.length > 512 || !/^[0-9a-zA-Z_:<>,]+$/.test(raw) || !raw.includes('::')) {
         throw new Error('Payment request contains an invalid coin type.');
     }
-    return raw.replace(/0x[0-9a-fA-F]+/g, (address) => normalizeSuiAddress(address));
+    return raw.replace(/0x[0-9a-fA-F]+(?=::)/g, (address) => normalizeSuiAddress(address));
 }
 
 function encodeUleb128(value) {
@@ -51,9 +51,9 @@ function serializePaymentKey({ nonce, amountAtomic, receiverAddress }) {
     const amount = BigInt(amountAtomic);
     if (amount <= 0n || amount > MAX_U64) throw new Error('Payment amount is outside the supported range.');
     const address = normalizeSuiAddress(receiverAddress).slice(2);
-    const output = new Uint8Array(encodeUleb128(nonceBytes.length).length + nonceBytes.length + 8 + 32);
-    let offset = 0;
     const lengthBytes = encodeUleb128(nonceBytes.length);
+    const output = new Uint8Array(lengthBytes.length + nonceBytes.length + 8 + 32);
+    let offset = 0;
     output.set(lengthBytes, offset);
     offset += lengthBytes.length;
     output.set(nonceBytes, offset);
@@ -92,19 +92,27 @@ function parsePaymentRequest(search, config = {}) {
     const paymentUri = outer.get('request');
     if (!paymentUri) throw new Error('Payment request is missing.');
     const url = new URL(paymentUri);
-    if (url.protocol !== 'sui:' || url.pathname !== 'pay' || url.hash) {
+    if (!paymentUri.startsWith('sui:pay?') || url.pathname !== 'pay' || paymentUri.includes('#')) {
         throw new Error('Payment request uses an unsupported URI.');
     }
     const params = url.searchParams;
-    const receiverAddress = normalizeSuiAddress(requireSingle(params, 'receiver'));
+    const fields = new Set(['receiver', 'amount', 'coinType', 'nonce', 'registry', 'label', 'message']);
+    for (const key of params.keys()) {
+        if (!fields.has(key)) throw new Error('Payment request contains an unsupported field.');
+    }
+    const receiver = requireSingle(params, 'receiver');
+    if (!/^0x[0-9a-fA-F]{64}$/.test(receiver)) throw new Error('Invalid payment receiver.');
+    const receiverAddress = normalizeSuiAddress(receiver);
     const amountText = requireSingle(params, 'amount');
-    if (!/^\d+$/.test(amountText)) throw new Error('Payment request contains an invalid amount.');
+    if (!/^\d{1,20}$/.test(amountText)) throw new Error('Payment request contains an invalid amount.');
     const amountAtomic = BigInt(amountText);
     if (amountAtomic <= 0n || amountAtomic > MAX_U64) throw new Error('Payment amount is outside the supported range.');
     const coinType = normalizeCoinType(requireSingle(params, 'coinType'));
     const nonce = requireSingle(params, 'nonce');
-    if (!nonce || new TextEncoder().encode(nonce).length > 128) throw new Error('Payment request contains an invalid nonce.');
-    const registryId = normalizeSuiAddress(requireSingle(params, 'registry'));
+    if (!nonce || nonce.length > 36) throw new Error('Payment request contains an invalid nonce.');
+    const registry = requireSingle(params, 'registry');
+    if (!/^0x[0-9a-fA-F]{64}$/.test(registry)) throw new Error('Invalid payment registry.');
+    const registryId = normalizeSuiAddress(registry);
     const expectedRegistry = normalizeSuiAddress(config.registryId);
     if (registryId !== expectedRegistry) throw new Error('Payment request does not use the Alpha City payment registry.');
     const label = requireSingle(params, 'label', true).trim();
@@ -181,13 +189,16 @@ async function reviewPaymentRequest(request, config = {}, options = {}) {
     }
     if (!data) throw new Error(`Unable to verify this payment request. ${lastError?.message || ''}`.trim());
     const metadata = data.coinMetadata;
-    const decimals = Number(metadata?.decimals);
+    const decimals = metadata?.decimals;
     const symbol = String(metadata?.symbol || '').trim().toUpperCase();
     const name = String(metadata?.name || symbol).trim();
     if (!metadata || !Number.isInteger(decimals) || decimals < 0 || decimals > 18 || !symbol || symbol.length > 24) {
         throw new Error('Verified on-chain token metadata is unavailable for this request.');
     }
-    if (!data.address) throw new Error('The Alpha City payment registry could not be verified.');
+    const record = data.address?.dynamicField;
+    if (record !== null && !(typeof record?.address === 'string' && record.address)) {
+        throw new Error('The Alpha City payment registry could not be verified.');
+    }
     const preset = (config.tokenPresets || []).find((token) => {
         try { return normalizeCoinType(token.coinType) === request.coinType; }
         catch (_) { return false; }
@@ -195,7 +206,6 @@ async function reviewPaymentRequest(request, config = {}, options = {}) {
     if (preset && (Number(preset.decimals) !== decimals || String(preset.symbol).toUpperCase() !== symbol)) {
         throw new Error('On-chain token metadata does not match the trusted Alpha City preset.');
     }
-    const record = data.address?.dynamicField || null;
     return Object.freeze({
         metadata: Object.freeze({ decimals, symbol, name, trustedPreset: Boolean(preset) }),
         paid: Boolean(record),

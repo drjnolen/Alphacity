@@ -8,7 +8,17 @@ const loadGame=createGameLoader({document,importGame:()=>import('/climb/assets/g
 let wallet=null,epoch=0,authorized=null,unmount=null,checking=false,connector;
 function lock(message){authorized=null;if(unmount){unmount();unmount=null;}game.hidden=true;panel.hidden=false;status.textContent=message;}
 function balanceText(b){el('liquid-city').textContent=formatCity(b.liquid);el('staked-city').textContent=formatCity(b.staked);}
-async function balances(address){return fetchEligibility((method,params)=>Promise.race([window.AlphaCitySui.rpc(method,params),new Promise((_,reject)=>setTimeout(()=>reject(Error('Balance check timed out. Please retry.')),15000))]),address);}
+function balances(address){
+ return fetchEligibility(async(method,params)=>{
+  let timer;
+  try{
+   return await Promise.race([
+    window.AlphaCitySui.rpc(method,params),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Balance check timed out. Please retry.')),15000);}),
+   ]);
+  }finally{clearTimeout(timer);}
+ },address);
+}
 function cached(address){try{return readAccessCache(sessionStorage,address);}catch{return null;}}
 function remember(address,result){try{writeAccessCache(sessionStorage,address,result);}catch{}}
 async function enter(){
@@ -33,7 +43,9 @@ async function enter(){
   }
   status.textContent='Loading your climb…';
   const module=await assets;if(requestEpoch!==epoch)return;
-  if(unmount)unmount();unmount=module.mountGame(game,address,{leaderboard:createLeaderboardClient({wallet:address,sign:message=>connector.signPersonalMessage(message),isCurrent:()=>requestEpoch===epoch&&wallet?.address===address,storage:sessionStorage,origin:location.origin})});authorized=address;panel.hidden=true;game.hidden=false;
+  let storage;
+  try{storage=sessionStorage;}catch{}
+  if(unmount)unmount();unmount=module.mountGame(game,address,{leaderboard:createLeaderboardClient({wallet:address,sign:message=>connector.signPersonalMessage(message),isCurrent:()=>requestEpoch===epoch&&wallet?.address===address,storage,origin:location.origin})});authorized=address;panel.hidden=true;game.hidden=false;
   el('membership-status').textContent='5M CITY access verified';
  }catch(error){if(requestEpoch===epoch)lock(error.message||'Access could not be verified. Please retry.');}
  finally{if(requestEpoch===epoch){checking=false;verify.disabled=!wallet;}}

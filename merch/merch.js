@@ -16,6 +16,14 @@
         return String(value == null ? '' : value);
     }
 
+    function shopLink(value) {
+        if (!value) return '';
+        try {
+            const url = new URL(value, window.location.href);
+            return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
+        } catch (_) { return ''; }
+    }
+
     function formatIndex(index) {
         return `AC-${String(index + 1).padStart(3, '0')}`;
     }
@@ -27,6 +35,7 @@
     }
 
     function buildProductCard(product, index) {
+        const productUrl = shopLink(product.url);
         const article = document.createElement('article');
         article.className = 'product-card';
         article.style.animationDelay = `${Math.min(index * 45, 220)}ms`;
@@ -37,7 +46,7 @@
 
         const badge = document.createElement('span');
         badge.className = 'product-badge';
-        badge.textContent = safeText(product.badge || (product.url ? 'Available now' : 'Coming soon'));
+        badge.textContent = safeText(product.badge || (productUrl ? 'Available now' : 'Coming soon'));
         visual.append(badge);
 
         if (product.image) {
@@ -78,17 +87,17 @@
         price.textContent = safeText(product.price || 'TBA');
         meta.append(copy, price);
 
-        const action = document.createElement(product.url ? 'a' : 'span');
+        const action = document.createElement(productUrl ? 'a' : 'span');
         action.className = 'product-action';
         const actionLabel = document.createElement('span');
-        actionLabel.textContent = product.url ? 'View product' : 'In development';
+        actionLabel.textContent = productUrl ? 'View product' : 'In development';
         const arrow = document.createElement('span');
-        arrow.textContent = product.url ? '↗' : '—';
+        arrow.textContent = productUrl ? '↗' : '—';
         arrow.setAttribute('aria-hidden', 'true');
         action.append(actionLabel, arrow);
 
-        if (product.url) {
-            action.href = product.url;
+        if (productUrl) {
+            action.href = productUrl;
             action.target = '_blank';
             action.rel = 'noopener noreferrer';
             action.setAttribute('aria-label', `View ${safeText(product.name)} in the Alpha City shop`);
@@ -137,13 +146,14 @@
     }
 
     function setupShopLinks() {
-        if (!catalog.shopUrl) return;
+        const shopUrl = shopLink(catalog.shopUrl);
+        if (!shopUrl) return;
         [
             document.getElementById('shop-all-hero'),
             document.getElementById('shop-all-collection'),
         ].forEach((link) => {
             if (!link) return;
-            link.href = catalog.shopUrl;
+            link.href = shopUrl;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.addEventListener('click', () => track('merch_shop_click', { placement: link.id }));
@@ -167,6 +177,12 @@
             menu.hidden = open;
         });
         menu.querySelectorAll('a').forEach((link) => link.addEventListener('click', close));
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !menu.hidden) {
+                close();
+                button.focus();
+            }
+        });
         window.addEventListener('resize', () => { if (window.innerWidth > 960) close(); });
     }
 
@@ -193,7 +209,8 @@
     }
 
     document.addEventListener('DOMContentLoaded', initialize);
-    window.addEventListener('pagehide', () => {
+    window.addEventListener('pagehide', event => {
+        if (event.persisted) return;
         try { walletConnector?.destroy?.(); } catch (_) {}
-    }, { once: true });
+    });
 })();
