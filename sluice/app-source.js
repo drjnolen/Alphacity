@@ -42,6 +42,9 @@ const state = {
     metadata: new Map(),
     filter: 'all',
     claim: null,
+    claimSchedule: null,
+    creating: false,
+    accepting: false,
     gate: null,
 };
 let walletConnector = null;
@@ -97,16 +100,23 @@ async function signAndExecute(tx, expectedAddress = state.address) {
     }
     tx.setSender(expectedAddress);
     const result = await walletConnector.signAndExecuteTransaction(tx);
-    const status = result?.effects?.status?.status || result?.effects?.status;
-    if (String(status || '').toLowerCase() === 'failure') {
-        throw new Error(result.effects?.status?.error || 'The transaction failed on-chain');
-    }
+    const receipt = window.AlphaCitySui.getTransactionReceipt(result);
+    if (receipt.status === 'failure') throw new Error(receipt.error || 'The transaction failed on-chain');
     return result;
+}
+
+function nextCursor(page, seen) {
+    if (!page.hasNextPage) return null;
+    const cursor = page.nextCursor;
+    if (!cursor || seen.has(cursor)) throw new Error('Sui pagination did not advance');
+    seen.add(cursor);
+    return cursor;
 }
 
 async function queryAllSchedules(packageId, moduleName, structName) {
     if (!packageId) return [];
     const output = [];
+    const seen = new Set();
     let cursor = null;
     do {
         const page = await rpc('suix_queryObjects', [{
@@ -117,7 +127,7 @@ async function queryAllSchedules(packageId, moduleName, structName) {
             try { output.push(parseScheduleObject(object)); }
             catch (error) { console.warn('Skipping malformed Sluice schedule:', error, object); }
         }
-        cursor = page.hasNextPage ? page.nextCursor : null;
+        cursor = nextCursor(page, seen);
     } while (cursor);
     return output;
 }
@@ -177,6 +187,7 @@ async function refreshGate(requestedAddress = state.address) {
         const liquidResult = await rpc('suix_getBalance', [address, CITY_TYPE]);
         const liquid = BigInt(liquidResult?.totalBalance || 0);
         let staked = 0n;
+        const seen = new Set();
         let cursor = null;
         do {
             const page = await rpc('suix_getOwnedObjects', [address, {
@@ -187,7 +198,7 @@ async function refreshGate(requestedAddress = state.address) {
                 const value = item?.data?.content?.fields?.staked_amount;
                 if (value != null) staked += BigInt(value?.fields?.value ?? value);
             }
-            cursor = page.hasNextPage ? page.nextCursor : null;
+            cursor = nextCursor(page, seen);
         } while (cursor);
         if (!sameAddress(state.address, address)) return;
         state.gate = { liquid, staked, total: liquid + staked, allowed: liquid + staked >= CREATION_GATE };
@@ -213,7 +224,7 @@ function renderGate() {
         value.textContent = 'Checking CITY balance…';
     }
     const unavailable = !v2Package();
-    submit.disabled = unavailable || !state.gate?.allowed;
+    submit.disabled = state.creating || unavailable || !state.gate?.allowed;
     $('deployment-status').hidden = !unavailable;
 }
 
@@ -343,6 +354,7 @@ async function preparePayment(tx, coinType, amount, owner = state.address) {
         return tx.splitCoins(tx.gas, [tx.pure.u64(amount)])[0];
     }
     const selected = [];
+    const seen = new Set();
     let total = 0n;
     let cursor = null;
     do {
@@ -353,7 +365,7 @@ async function preparePayment(tx, coinType, amount, owner = state.address) {
             if (total >= amount) break;
         }
         if (total >= amount) break;
-        cursor = page.hasNextPage ? page.nextCursor : null;
+        cursor = nextCursor(page, seen);
     } while (cursor);
     if (total < amount) throw new Error('Insufficient token balance');
     const primary = tx.object(selected[0].coinObjectId);
@@ -413,6 +425,21 @@ function oracleKeys() {
 
 async function createSchedule(event) {
     event.preventDefault();
+    if (state.creating) return;
+    state.creating = true;
+    renderGate();
+    const form = event.target;
+    form.inert = true;
+    try {
+        await submitSchedule(form);
+    } finally {
+        form.inert = false;
+        state.creating = false;
+        renderGate();
+    }
+}
+
+async function submitSchedule(form) {
     clearStatus();
     const packageId = v2Package();
     if (!packageId) throw new Error('Sluice V2 is not deployed/configured yet');
@@ -525,26 +552,20 @@ async function createSchedule(event) {
 
     if (triggerKind === TRIGGERS.TIME) showStatus('Confirm the V2 schedule transaction in your wallet…', 'info');
     const result = await signAndExecute(tx, creatorAddress);
-    showStatus('Schedule created on-chain. Waiting for indexer confirmation…', 'success');
-    let scheduleId = createdScheduleId(result);
-    for (let attempt = 0; !scheduleId && attempt < 8; attempt += 1) {
-        await sleep(1_500);
-        const schedules = await queryAllSchedules(packageId, 'sluice_v2', 'VestingScheduleV2');
-        const match = schedules.find(schedule => sameAddress(schedule.creator, creatorAddress)
-            && bytesToHex(schedule.clientReference) === bytesToHex(clientReference));
-        if (match) scheduleId = match.id;
-    }
-
+    // A temporary indexer failure must never discard the only copy of a new claim key.
+    // The escrow beneficiary and client reference allow discovery even without an object ID.
     if (claimKeypair) {
         showClaimLink({
             v: 2,
-            scheduleId,
+            scheduleId: createdScheduleId(result),
             clientReference: bytesToHex(clientReference),
             coinType,
             secretKey: claimKeypair.getSecretKey(),
         }, recipient, amount, metadata.symbol);
     }
-    event.target.reset();
+    showStatus('Schedule submitted. Check your wallet for confirmation while the indexer updates.', 'info');
+    form.reset();
+    toggleRecipient();
     $('token-preview').removeAttribute('data-kind');
     $('token-preview').textContent = 'Token metadata is verified before any amount is converted. Sluice never guesses decimals.';
     setDefaultDates();
@@ -555,10 +576,10 @@ async function createSchedule(event) {
 function createdScheduleId(result) {
     const event = (result?.events || []).find(item => String(item.type || '').endsWith('::ScheduleCreatedV2'));
     const fromEvent = event?.parsedJson?.schedule_id;
-    if (fromEvent) return normalizeAddress(fromEvent);
+    if (fromEvent && configuredAddress(fromEvent)) return normalizeAddress(fromEvent);
     const change = (result?.objectChanges || []).find(item => item.type === 'created'
         && String(item.objectType || '').includes('::sluice_v2::VestingScheduleV2<'));
-    return change?.objectId ? normalizeAddress(change.objectId) : null;
+    return configuredAddress(change?.objectId) || null;
 }
 
 async function claimSchedule(schedule) {
@@ -624,6 +645,7 @@ function showClaimLink(payload, contact, amount, symbol) {
     const encoded = encodeClaimFragment(payload);
     const url = `${location.origin}${location.pathname}#claim=${encoded}`;
     $('claim-url').value = url;
+    $('copy-claim-link').textContent = 'Copy link';
     $('claim-modal-summary').textContent = `A bearer claim link for ${formatUnits(amount, state.metadata.get(payload.coinType)?.decimals || 0, 6)} ${symbol}. Anyone with this link controls reassignment until it is claimed.`;
     const subject = encodeURIComponent('A Sluice vesting schedule is ready for you');
     const body = encodeURIComponent(`A token vesting schedule was created for you on Sluice. Connect a Sui wallet and claim ownership using this private link:\n\n${url}\n\nDo not forward the link.`);
@@ -632,24 +654,36 @@ function showClaimLink(payload, contact, amount, symbol) {
     $('claim-modal').showModal();
 }
 
+function clearClaim() {
+    state.claim = null;
+    state.claimSchedule = null;
+    try { sessionStorage.removeItem('sluice_active_claim'); } catch (_) {}
+    renderClaimPanel();
+}
+
 function loadClaimPayload() {
+    const fragment = new URLSearchParams(location.hash.slice(1)).get('claim');
+    const query = new URLSearchParams(location.search);
     try {
-        const fragment = new URLSearchParams(location.hash.slice(1)).get('claim');
-        const query = new URLSearchParams(location.search);
-        if (fragment) {
-            state.claim = decodeClaimFragment(fragment);
-            sessionStorage.setItem('sluice_active_claim', JSON.stringify(state.claim));
+        if (fragment !== null || query.has('claimKey')) {
+            // Scrub before parsing or touching storage. Both can fail in private browsing.
             history.replaceState({}, document.title, location.pathname);
-        } else if (query.get('claimKey')) {
-            state.claim = { v: 1, secretKey: query.get('claimKey') };
-            sessionStorage.setItem('sluice_active_claim', JSON.stringify(state.claim));
-            history.replaceState({}, document.title, location.pathname);
+            clearClaim();
+            state.claim = fragment !== null
+                ? decodeClaimFragment(fragment)
+                : { v: 1, secretKey: query.get('claimKey') };
+            try {
+                sessionStorage.setItem('sluice_active_claim', JSON.stringify(state.claim));
+            } catch (_) {
+                showStatus('Keep this tab open to finish claiming. Session storage is unavailable.', 'info');
+            }
         } else {
-            const stored = sessionStorage.getItem('sluice_active_claim');
+            let stored;
+            try { stored = sessionStorage.getItem('sluice_active_claim'); } catch (_) {}
             if (stored) state.claim = JSON.parse(stored);
         }
     } catch (error) {
-        sessionStorage.removeItem('sluice_active_claim');
+        clearClaim();
         showStatus(`This claim link is invalid: ${error.message}`, 'error');
     }
     renderClaimPanel();
@@ -680,21 +714,30 @@ function renderClaimPanel() {
     $('claim-description').textContent = state.claimSchedule
         ? `Private claim link found for schedule ${shortAddress(state.claimSchedule.id)}. Connect the wallet that should become beneficiary.`
         : 'Private claim link found. Schedule discovery is still indexing; refresh or connect a wallet to retry.';
-    $('accept-claim').disabled = !state.address || !state.claimSchedule;
+    $('accept-claim').disabled = state.accepting || !state.address || !state.claimSchedule;
+    $('dismiss-claim').disabled = state.accepting;
     $('accept-claim').textContent = state.address ? `Assign to ${shortAddress(state.address)}` : 'Connect wallet to accept';
 }
 
 async function acceptClaim() {
+    if (state.accepting) return;
     if (!state.address || !state.claimSchedule || !state.claim) throw new Error('Connect a wallet and wait for schedule discovery');
-    const schedule = state.claimSchedule;
-    if (sameAddress(schedule.beneficiary, state.address)) {
-        sessionStorage.removeItem('sluice_active_claim');
-        state.claim = null;
-        state.claimSchedule = null;
-        renderClaimPanel();
+    if (sameAddress(state.claimSchedule.beneficiary, state.address)) {
+        clearClaim();
         showStatus('This wallet is already the schedule beneficiary.', 'success');
         return;
     }
+    state.accepting = true;
+    renderClaimPanel();
+    try {
+        await assignClaim(state.claimSchedule, state.address);
+    } finally {
+        state.accepting = false;
+        renderClaimPanel();
+    }
+}
+
+async function assignClaim(schedule, recipient) {
     const keypair = Ed25519Keypair.fromSecretKey(state.claim.secretKey);
     const pubkey = keypair.getPublicKey().toRawBytes();
     const tx = new Transaction();
@@ -703,7 +746,7 @@ async function acceptClaim() {
         const message = encodeClaimMessage({
             scheduleId: schedule.id,
             currentBeneficiary: schedule.beneficiary,
-            newBeneficiary: state.address,
+            newBeneficiary: recipient,
             validUntilMs: validUntil,
         });
         const signature = await keypair.sign(message);
@@ -714,13 +757,13 @@ async function acceptClaim() {
                 tx.object(schedule.id),
                 tx.pure.vector('u8', pubkey),
                 tx.pure.vector('u8', signature),
-                tx.pure.address(state.address),
+                tx.pure.address(recipient),
                 tx.pure.u64(validUntil),
                 tx.object(CLOCK_ID),
             ],
         });
     } else {
-        const message = Uint8Array.from([...hexToBytes(schedule.id), ...hexToBytes(state.address)]);
+        const message = Uint8Array.from([...hexToBytes(schedule.id), ...hexToBytes(recipient)]);
         const signature = await keypair.sign(message);
         tx.moveCall({
             target: `${legacyPackage()}::sluice::reassign_beneficiary`,
@@ -729,17 +772,18 @@ async function acceptClaim() {
                 tx.object(schedule.id),
                 tx.pure.vector('u8', pubkey),
                 tx.pure.vector('u8', signature),
-                tx.pure.address(state.address),
+                tx.pure.address(recipient),
             ],
         });
     }
     showStatus('Confirm beneficiary reassignment in your wallet…', 'info');
-    await signAndExecute(tx);
-    sessionStorage.removeItem('sluice_active_claim');
-    state.claim = null;
-    state.claimSchedule = null;
-    renderClaimPanel();
-    showStatus('Claim accepted. Your wallet is now the on-chain beneficiary.', 'success');
+    const result = await signAndExecute(tx, recipient);
+    if (window.AlphaCitySui.getTransactionReceipt(result).status === 'success') {
+        clearClaim();
+        showStatus('Claim accepted. Your wallet is now the on-chain beneficiary.', 'success');
+    } else {
+        showStatus('Claim submitted. Verify the beneficiary in your wallet before retrying.', 'info');
+    }
     await refreshSchedules();
 }
 
@@ -821,15 +865,19 @@ async function init() {
         if ($('coin-type').value.trim() && Number($('trigger-kind').value) !== TRIGGERS.TIME) previewToken();
     });
     $('accept-claim').addEventListener('click', () => acceptClaim().catch(error => showStatus(error.message, 'error')));
-    $('dismiss-claim').addEventListener('click', () => {
-        sessionStorage.removeItem('sluice_active_claim');
-        state.claim = null;
-        state.claimSchedule = null;
-        renderClaimPanel();
-    });
+    $('dismiss-claim').addEventListener('click', clearClaim);
     $('copy-claim-link').addEventListener('click', async () => {
-        await navigator.clipboard.writeText($('claim-url').value);
-        $('copy-claim-link').textContent = 'Copied';
+        try {
+            await navigator.clipboard.writeText($('claim-url').value);
+            $('copy-claim-link').textContent = 'Copied';
+        } catch (_) {
+            $('claim-url').select();
+            $('copy-claim-link').textContent = 'Copy manually';
+        }
+    });
+    $('claim-modal').addEventListener('close', () => {
+        $('claim-url').value = '';
+        $('email-claim-link').removeAttribute('href');
     });
     $('close-claim-modal').addEventListener('click', () => $('claim-modal').close());
     await refreshSchedules();

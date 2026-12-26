@@ -7,11 +7,16 @@
 @source '../staking/citizens-preview.js';
 @source '../staking/transaction-confirmation.js';
 @source '../swap/index.html';
+@source '../swap/app.js';
 @source '../airdrop/index.html';
+@source '../airdrop/app.js';
 @source '../alchemy/index.html';
 @source '../alchemy/app-source.js';
 @source '../tools/index.html';
+@source '../tools/app.js';
 @source '../districts/index.html';
+@source '../districts/app.js';
 @source '../venture/index.html';
+@source '../venture/app.js';
 @source './tools-gate.js';
 @source './wallet-connector.js';

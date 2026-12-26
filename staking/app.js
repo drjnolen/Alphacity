@@ -53,6 +53,8 @@
             error: '',
         },
         pendingRetry: null,
+        transactionPending: false,
+        positionKey: null,
     };
 
     function $(id) {
@@ -103,7 +105,8 @@
         if (!/^\d*(\.\d*)?$/.test(normalized)) throw new Error('Invalid number format.');
         const [wholePart, fractionPart = ''] = normalized.split('.');
         const whole = wholePart || '0';
-        const fraction = fractionPart.slice(0, decimals).padEnd(decimals, '0');
+        if (fractionPart.length > decimals) throw new Error(`CITY supports at most ${decimals} decimal places.`);
+        const fraction = fractionPart.padEnd(decimals, '0');
         return BigInt(whole) * (10n ** BigInt(decimals)) + BigInt(fraction || '0');
     }
 
@@ -280,11 +283,13 @@
         const input = $('stake-input');
         if (!button || !input) return;
 
-        let amount = 0n;
+        let amount;
         try {
             amount = parseUnits(input.value || '0');
-        } catch (_) {
-            amount = 0n;
+        } catch (error) {
+            button.textContent = error.message;
+            button.disabled = true;
+            return;
         }
 
         if (!state.connected) {
@@ -373,7 +378,10 @@
             unlockAtDisplay.textContent = 'No active lock';
             amountDisplay.textContent = '0.00 CITY';
             countdownDisplay.textContent = 'No active lock';
-            if (list) list.innerHTML = '<p class="text-xs text-gray-500">No stake positions.</p>';
+            if (list && state.positionKey !== '') {
+                state.positionKey = '';
+                list.innerHTML = '<p class="text-xs text-gray-500">No stake positions.</p>';
+            }
             button.classList.remove('bg-brand-primary', 'text-white');
             button.classList.add('cursor-not-allowed', 'bg-gray-700', 'text-gray-400');
             return;
@@ -391,7 +399,7 @@
         if (unlockedTotal > 0n) {
             button.disabled = !canTransact;
             button.textContent = canTransact
-                ? `Unstake ${formatUnits(unlockedTotal)} CITY`
+                ? `Unstake ${formatUnits(unlockedTotal, state.cityCoinDecimals, state.cityCoinDecimals)} CITY`
                 : `Connect Wallet to Unstake (${formatUnits(unlockedTotal)} CITY ready)`;
             if (locked.length === 0) {
                 unlockAtDisplay.textContent = 'All stakes unlocked';
@@ -416,6 +424,19 @@
         button.classList.toggle('text-gray-400', button.disabled);
 
         if (list) {
+            // Keep a position button attached while its confirmation dialog is open.
+            const positionKey = JSON.stringify([address, canTransact, sorted.map(stake => [
+                stake.objectId, String(stake.stakedAmountAtomic), stake.lockDays, stake.lockEndMs,
+                nowMs >= stake.lockEndMs,
+            ])]);
+            if (positionKey === state.positionKey) {
+                list.querySelectorAll('[data-countdown]').forEach(el => {
+                    const next = formatCountdown(Number(el.dataset.countdown) - nowMs);
+                    if (el.textContent !== next) el.textContent = next;
+                });
+                return;
+            }
+            state.positionKey = positionKey;
             list.innerHTML = sorted.map((stake, index) => {
                 const isUnlocked = nowMs >= stake.lockEndMs;
                 const unlockDate = new Date(stake.lockEndMs).toLocaleString();
@@ -426,10 +447,10 @@
                     <div class="rounded-lg border border-gray-700 bg-dark-bg/60 p-3">
                         <div class="flex items-start justify-between gap-3">
                             <div>
-                                <p class="text-sm font-semibold text-white">${escapeHtml(formatUnits(stake.stakedAmountAtomic))} CITY</p>
+                                <p class="text-sm font-semibold text-white">${escapeHtml(formatUnits(stake.stakedAmountAtomic, state.cityCoinDecimals, state.cityCoinDecimals))} CITY</p>
                                 <p class="text-xs text-dark-text-secondary">Position #${index + 1} • ${escapeHtml(stake.lockDays)}d lock</p>
                                 <p class="text-xs text-dark-text-secondary mt-1">Unlocks: ${escapeHtml(unlockDate)}</p>
-                                <p class="text-xs ${isUnlocked ? 'text-green-400' : 'text-yellow-400'} mt-1">${escapeHtml(statusLabel)}</p>
+                                <p ${isUnlocked ? '' : `data-countdown="${stake.lockEndMs}"`} class="text-xs ${isUnlocked ? 'text-green-400' : 'text-yellow-400'} mt-1">${escapeHtml(statusLabel)}</p>
                             </div>
                             <button
                                 type="button"
@@ -574,8 +595,8 @@
         if (state.metadataLoaded || !root.AlphaCitySui?.rpc) return;
         try {
             const metadata = await root.AlphaCitySui.rpc('suix_getCoinMetadata', [CITY_COIN_TYPE]);
-            if (metadata?.decimals !== undefined && metadata.decimals !== null) {
-                state.cityCoinDecimals = Number(metadata.decimals);
+            if (Number.isInteger(metadata?.decimals) && metadata.decimals >= 0 && metadata.decimals <= 18) {
+                state.cityCoinDecimals = metadata.decimals;
             }
             state.metadataLoaded = true;
         } catch (error) {
@@ -656,6 +677,7 @@
 
         const requestNonce = ++state.refreshNonce;
         await loadCityMetadata();
+        if (requestNonce !== state.refreshNonce || activeAddress() !== address) return;
 
         const [balanceResult, stakesResult] = await Promise.allSettled([
             fetchWalletBalance(address),
@@ -734,8 +756,11 @@
     function startActiveTimers() {
         stopTimers();
         if (!activeAddress()) return;
-        state.refreshTimer = setInterval(() => refreshUserData(), USER_REFRESH_MS);
+        state.refreshTimer = setInterval(() => {
+            if (!root.document?.hidden && !state.transactionPending) refreshUserData();
+        }, USER_REFRESH_MS);
         state.uiTicker = setInterval(() => {
+            if (root.document?.hidden || state.transactionPending) return;
             updateClaimSection();
             updateUnstakeSection();
         }, UI_TICK_MS);
@@ -822,7 +847,22 @@
         return /popup|window\.open|blocked/i.test(message);
     }
 
-    async function executeTransaction({ buildTransaction, actionLabel, onSuccess }) {
+    async function withTransactionLock(action) {
+        if (state.transactionPending) return null;
+        state.transactionPending = true;
+        try {
+            return await action();
+        } finally {
+            state.transactionPending = false;
+        }
+    }
+
+    function executeTransaction(options) {
+        return withTransactionLock(() => prepareAndSubmit(options));
+    }
+
+    async function prepareAndSubmit({ buildTransaction, actionLabel, onSuccess }) {
+        state.pendingRetry = null;
         const connection = state.connector?.getConnection?.();
         if (!state.connected || !connection?.wallet) {
             setStatus('Connect your wallet before submitting a transaction.', 'error');
@@ -834,6 +874,9 @@
         }
 
         const expectedAddress = normalizeSuiAddress(connection.address || state.walletAddress);
+        if (!expectedAddress || normalizeSuiAddress(state.walletAddress) !== expectedAddress) {
+            throw new Error('Wallet changed while preparing this transaction. Please try again.');
+        }
         const transaction = buildTransaction();
         const prepared = await root.AlphaCitySui.prepareTransaction(transaction);
 
@@ -856,10 +899,15 @@
                 chain: SUI_CHAIN,
             });
             state.pendingRetry = null;
-            if (typeof onSuccess === 'function') onSuccess(result);
-            setStatus(`${actionLabel} submitted successfully.`, 'success', {
-                txDigest: result?.digest || '',
-            });
+            const receipt = root.AlphaCitySui.getTransactionReceipt(result);
+            if (receipt.status === 'failure') throw new Error(receipt.error || 'Transaction failed on-chain.');
+            if (normalizeSuiAddress(state.walletAddress) !== expectedAddress) return result;
+            if (receipt.status === 'success') {
+                if (typeof onSuccess === 'function') onSuccess(result);
+                setStatus(`${actionLabel} submitted successfully.`, 'success', { txDigest: receipt.digest });
+            } else {
+                setStatus(`${actionLabel} submitted. Check your wallet for confirmation before retrying.`, 'info', { txDigest: receipt.digest });
+            }
             await refreshUserData();
             refreshProtocolStats();
             setTimeout(() => {
@@ -882,7 +930,8 @@
                         onRetry: () => {
                             const retry = state.pendingRetry;
                             if (!retry) return;
-                            retry().catch((retryError) => {
+                            state.pendingRetry = null;
+                            withTransactionLock(retry).catch((retryError) => {
                                 console.error(retryError);
                                 setStatus(`${actionLabel} failed: ${retryError?.message || 'Unknown error'}`, 'error');
                             });
@@ -1175,7 +1224,14 @@
 
         initFromUrl();
         refreshProtocolStats();
-        state.protocolStatsTimer = setInterval(() => refreshProtocolStats(), PROTOCOL_REFRESH_MS);
+        state.protocolStatsTimer = setInterval(() => {
+            if (!document.hidden) refreshProtocolStats();
+        }, PROTOCOL_REFRESH_MS);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) return;
+            if (activeAddress() && !state.transactionPending) refreshUserData();
+            if (Date.now() - state.protocolStats.updatedAt >= PROTOCOL_REFRESH_MS) refreshProtocolStats();
+        });
     }
 
     root.AlphaCityStakingApp = Object.freeze({

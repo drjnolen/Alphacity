@@ -150,7 +150,7 @@
                             </div>
                             <label class="field-label" for="position-amount">Paper stake <span>Max 10,000</span></label>
                             <div class="amount-wrap">
-                                <input id="position-amount" class="amount-input" type="number" min="1" max="10000" step="1" value="100" inputmode="decimal">
+                                <input id="position-amount" class="amount-input" type="number" min="0.01" max="10000" step="0.01" value="100" inputmode="decimal">
                                 <span class="amount-unit">USDC</span>
                             </div>
                             <div class="quick-amounts" aria-label="Quick paper stake amounts">
@@ -373,20 +373,30 @@
             try {
                 const raw = localStorage.getItem(Arcade.positionStorageKey(state.address));
                 const parsed = raw ? JSON.parse(raw) : [];
-                state.positions = Array.isArray(parsed) ? parsed.filter((position) => position?.id && position?.marketId) : [];
+                state.positions = Array.isArray(parsed) ? parsed.slice(-100).filter((p) =>
+                    p?.id && p.marketId && p.address === state.address && ['UP', 'DOWN'].includes(p.direction) &&
+                    [p.stake, p.payout, p.expiry, p.probability, p.strike].every(Number.isFinite)
+                ) : [];
             } catch (_) {
                 state.positions = [];
             }
         }
 
-        function savePositions() {
-            localStorage.setItem(Arcade.positionStorageKey(state.address), JSON.stringify(state.positions.slice(0, 100)));
+        function savePositions(next) {
+            try {
+                state.positions = Arcade.savePositions(localStorage, state.address, next);
+                renderPositions();
+                return true;
+            } catch (_) {
+                showToast('Unable to save changes. Check your browser storage settings.', 'error');
+                return false;
+            }
         }
 
         function renderGlobalStats() {
             const volume = state.markets.reduce((sum, market) => sum + market.volume, 0);
             const operators = state.markets.reduce((sum, market) => sum + market.participants, 0);
-            dom['open-market-count'].textContent = String(state.markets.length);
+            dom['open-market-count'].textContent = String(Arcade.filterMarkets(state.markets).length);
             dom['paper-volume'].textContent = `$${formatCompact(volume)}`;
             dom['operator-count'].textContent = operators.toLocaleString();
         }
@@ -452,10 +462,13 @@
         function updateQuote() {
             const market = selectedMarket();
             const amount = Number(dom['position-amount'].value);
+            dom['place-position-btn'].textContent = `Place paper ${state.direction} position`;
             let quote;
             try {
                 quote = Arcade.quotePosition(market, state.direction, amount);
+                dom['place-position-btn'].disabled = false;
             } catch (error) {
+                dom['place-position-btn'].disabled = true;
                 dom['quote-probability'].textContent = '—';
                 dom['quote-shares'].textContent = '—';
                 dom['quote-payout'].textContent = '—';
@@ -466,7 +479,6 @@
             dom['quote-shares'].textContent = quote.shares.toLocaleString(undefined, { maximumFractionDigits: 2 });
             dom['quote-payout'].textContent = formatMoney(quote.payout);
             dom['quote-profit'].textContent = `+${formatMoney(quote.profit)} · ${quote.roi.toFixed(1)}%`;
-            dom['place-position-btn'].textContent = `Place paper ${state.direction} position`;
         }
 
         function renderDirection() {
@@ -537,7 +549,7 @@
                 const closes = createElement('td', 'position-countdown', Arcade.formatCountdown(position.expiry));
                 closes.dataset.expiry = String(position.expiry);
                 const statusCell = document.createElement('td');
-                statusCell.append(createElement('span', 'status-open', '● OPEN'));
+                statusCell.append(createElement('span', 'status-open', position.expiry > Date.now() ? '● OPEN' : 'CLOSED'));
                 row.append(marketCell, side, stake, entry, payout, closes, statusCell);
                 dom['positions-body'].append(row);
             });
@@ -563,9 +575,7 @@
                 const position = Arcade.createPaperPosition(
                     selectedMarket(), state.direction, dom['position-amount'].value, state.address,
                 );
-                state.positions.push(position);
-                savePositions();
-                renderPositions();
+                if (!savePositions([...state.positions, position])) return;
                 showToast(`${position.symbol} ${position.direction} paper position added to your local ledger.`, 'success');
             } catch (error) {
                 showToast(error.message || 'Unable to create the paper position.', 'error');
@@ -588,6 +598,13 @@
         }
 
         function tickCountdowns() {
+            const now = Date.now();
+            const openCount = Arcade.filterMarkets(state.markets, {}, now).length;
+            if (openCount !== Number(dom['open-market-count'].textContent)) {
+                renderGlobalStats();
+                renderMarketList();
+                updateQuote();
+            }
             const market = selectedMarket();
             dom['selected-countdown'].textContent = Arcade.formatCountdown(market.expiry);
             const heroMarket = state.markets[0];
@@ -597,14 +614,20 @@
                 const meta = button.querySelector('.market-row-meta');
                 if (item && meta) meta.textContent = `${item.cadence} · ${Arcade.formatCountdown(item.expiry)}`;
             });
-            document.querySelectorAll('.position-countdown').forEach((element) => {
-                element.textContent = Arcade.formatCountdown(Number(element.dataset.expiry));
-            });
+            if (state.activeView === 'positions') {
+                document.querySelectorAll('.position-countdown').forEach((element) => {
+                    const expiry = Number(element.dataset.expiry);
+                    if (expiry <= now && element.textContent !== 'Closed') {
+                        element.nextElementSibling.firstElementChild.textContent = 'CLOSED';
+                    }
+                    if (element.textContent !== 'Closed') element.textContent = Arcade.formatCountdown(expiry, now);
+                });
+            }
         }
 
         function nudgePreviewOdds() {
             if (document.hidden) return;
-            state.markets = state.markets.map((market, index) => ({
+            state.markets = state.markets.map((market, index) => market.expiry <= Date.now() ? market : ({
                 ...market,
                 probabilityUp: Arcade.clamp(market.probabilityUp + (index % 2 ? -0.002 : 0.002), 0.06, 0.94),
             }));
@@ -669,10 +692,7 @@
         dom['clear-positions-btn'].addEventListener('click', () => {
             if (!state.positions.length) return showToast('The paper ledger is already empty.');
             if (!window.confirm('Clear all paper positions for this local identity?')) return;
-            state.positions = [];
-            savePositions();
-            renderPositions();
-            showToast('Paper ledger cleared.');
+            if (savePositions([])) showToast('Paper ledger cleared.');
         });
 
         const wallet = WalletConnector.create({

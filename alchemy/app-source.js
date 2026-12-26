@@ -283,7 +283,7 @@ function holdingRow(holding) {
                 type="checkbox"
                 data-coin-type="${escapeHtml(normalizedType)}"
                 ${checked ? 'checked' : ''}
-                ${classification.eligible && !state.scanning ? '' : 'disabled'}
+                ${classification.eligible && !state.scanning && !state.preparing && !state.executing ? '' : 'disabled'}
             >
             <span class="token-badge">${escapeHtml(badgeLetter(holding))}</span>
             <span class="min-w-0 flex-1">
@@ -330,6 +330,9 @@ function selectionTotals() {
 }
 
 function renderSummary() {
+    const busy = state.preparing || state.executing;
+    $('rescan-button').disabled = !state.address || state.scanning || busy;
+    document.querySelectorAll('.slippage-button').forEach(button => { button.disabled = busy; });
     $('target-token').disabled = state.scanning || state.preparing || state.executing;
     document.querySelectorAll('[data-target-symbol]').forEach(element => { element.textContent = state.target.symbol; });
     const totals = selectionTotals();
@@ -363,7 +366,6 @@ function renderSummary() {
 function render() {
     renderHoldings();
     renderSummary();
-    $('rescan-button').disabled = !state.address || state.scanning || state.preparing || state.executing;
 }
 
 function invalidatePrepared() {
@@ -556,26 +558,27 @@ function failureMessage(failure) {
 }
 
 async function prepareAlchemy() {
-    if (!state.address || state.preparing || state.executing) return;
+    if (!state.address || state.scanning || state.preparing || state.executing) return;
+    const nonce = state.scanNonce;
     const selected = state.holdings.filter(holding => state.selected.has(core.normalizeCoinType(holding.coinType)));
     if (!selected.length) return;
     state.preparing = true;
     invalidatePrepared();
-    setBusyButton($('prepare-button'), true, 'Refreshing quotes…', 'Prepare Alchemy');
-    renderSummary();
+    $('success-panel').hidden = true;
+    render();
     setStatus(`Refreshing balances, values, and ${state.target.symbol} routes before building…`, 'info');
 
     try {
         const address = state.address;
         const refreshedResults = await refreshSelectedQuotes(selected);
-        const refreshed = refreshedResults.map((result, index) => {
+        if (nonce !== state.scanNonce) return;
+        const refreshed = refreshedResults.map(result => {
             if (result instanceof Error) throw result;
             replaceHolding(result);
             return result;
         });
-        if (address !== state.address) throw new Error('The connected wallet changed during preparation');
-
         const router = await getRouter();
+        if (nonce !== state.scanNonce) return;
         let tx = new Transaction();
         const targetCoins = [];
         setStatus('Composing the atomic multi-route transaction…', 'info');
@@ -586,6 +589,7 @@ async function prepareAlchemy() {
                 slippage: state.slippage / 100,
                 walletAddress: address,
             });
+            if (nonce !== state.scanNonce) return;
             tx = added.tx;
             if (!added.coinOutId) throw new Error(`Aftermath did not return a ${state.target.symbol} output for ${symbolFor(holding)}`);
             targetCoins.push(added.coinOutId);
@@ -601,11 +605,12 @@ async function prepareAlchemy() {
             transaction: tx,
             include: { effects: true, balanceChanges: true, commandResults: true },
         });
+        if (nonce !== state.scanNonce) return;
         const parsed = simulationTransaction(simulation);
         if (parsed.failure) throw new Error(failureMessage(parsed.failure));
         if (!parsed.transaction?.effects) throw new Error('Simulation returned no transaction effects');
         const effects = parsed.transaction.effects;
-        if (effects.status?.success === false) throw new Error(failureMessage(parsed.transaction));
+        if (effects.status?.success !== true) throw new Error(failureMessage(parsed.transaction));
 
         const totals = core.selectionTotals(refreshed, refreshed.map(row => row.coinType), state.slippage, state.target);
         const gasMist = core.gasUsedNet(effects.gasUsed);
@@ -627,34 +632,17 @@ async function prepareAlchemy() {
         $('confirm-button').disabled = false;
         $('confirm-button').textContent = 'Confirm Alchemy in Wallet';
         setStatus('Simulation passed. Review the preflight summary, then confirm in your wallet.', 'success');
-        renderHoldings();
-        renderSummary();
         $('preflight-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } catch (error) {
+        if (nonce !== state.scanNonce) return;
         invalidatePrepared();
-        setStatus(`Could not prepare Alchemy: ${errorMessage(error)}`, 'error');
+        setStatus('Could not prepare Alchemy: ' + errorMessage(error), 'error');
     } finally {
-        state.preparing = false;
-        renderSummary();
+        if (nonce === state.scanNonce) {
+            state.preparing = false;
+            render();
+        }
     }
-}
-
-function transactionFailure(result) {
-    if (result?.FailedTransaction) return failureMessage(result.FailedTransaction);
-    const status = result?.effects?.status;
-    const normalized = typeof status === 'string' ? status : status?.status;
-    if (String(normalized || '').toLowerCase() === 'failure') {
-        return status?.error?.message || status?.error || 'Transaction failed on-chain';
-    }
-    return '';
-}
-
-function transactionDigest(result) {
-    return result?.digest
-        || result?.Transaction?.digest
-        || result?.certificate?.transactionDigest
-        || result?.effects?.transactionDigest
-        || '';
 }
 
 async function executeAlchemy() {
@@ -670,8 +658,14 @@ async function executeAlchemy() {
         return;
     }
 
+    const nonce = state.scanNonce;
+    const { getTransactionReceipt, grpcClient } = window.AlphaCitySui || {};
+    if (!getTransactionReceipt) {
+        setStatus('Reload to update the Sui client before continuing.', 'error');
+        return;
+    }
     state.executing = true;
-    renderSummary();
+    render();
     if (state.preparedExpiryTimer) clearTimeout(state.preparedExpiryTimer);
     state.preparedExpiryTimer = null;
     const button = $('confirm-button');
@@ -679,31 +673,45 @@ async function executeAlchemy() {
     setStatus('Your wallet will show the complete atomic transaction for approval.', 'info');
     try {
         const result = await state.walletConnector.signAndExecuteTransaction(state.prepared.tx);
-        const failure = transactionFailure(result);
-        if (failure) throw new Error(failure);
-        const digest = transactionDigest(result);
-        if (digest && window.AlphaCitySui?.grpcClient?.waitForTransaction) {
-            try { await window.AlphaCitySui.grpcClient.waitForTransaction({ digest }); } catch (_) {}
+        if (nonce !== state.scanNonce) return;
+        invalidatePrepared();
+        const { digest, status, error } = getTransactionReceipt(result);
+        if (status === 'failure') throw new Error(error);
+        if (!digest) {
+            setStatus('The wallet returned no receipt. Check wallet activity before trying again.', 'warning');
+            return;
         }
-        $('success-digest').textContent = digest ? `${digest.slice(0, 16)}…${digest.slice(-8)}` : 'Submitted';
-        $('success-link').href = digest ? `${EXPLORER_TX_URL}${encodeURIComponent(digest)}` : '#';
-        $('success-link').hidden = !digest;
+        if (status !== 'success') {
+            let confirmed;
+            try {
+                confirmed = getTransactionReceipt(await grpcClient.waitForTransaction({ digest, include: { effects: true } }));
+            } catch (_) {}
+            if (nonce !== state.scanNonce) return;
+            if (confirmed?.status === 'failure') throw new Error(confirmed.error);
+            if (confirmed?.status !== 'success' || confirmed.digest !== digest) {
+                setStatus('Alchemy submitted. Check transaction ' + digest + ' before trying again.', 'warning');
+                return;
+            }
+        }
+        $('success-digest').textContent = digest.slice(0, 16) + '…' + digest.slice(-8);
+        $('success-link').href = EXPLORER_TX_URL + encodeURIComponent(digest);
+        $('success-link').hidden = false;
         $('success-panel').hidden = false;
         setStatus('Alchemy complete. The wallet will be rescanned for remaining eligible balances.', 'success');
-        invalidatePrepared();
-        await scanWallet();
     } catch (error) {
-        setStatus(`Alchemy was not executed: ${errorMessage(error)}`, 'error');
+        if (nonce !== state.scanNonce) return;
+        invalidatePrepared();
+        setStatus('Alchemy could not be confirmed: ' + errorMessage(error) + '. Check wallet activity before retrying.', 'error');
+        return;
     } finally {
-        state.executing = false;
-        setBusyButton(button, false, '', 'Confirm Alchemy in Wallet');
-        if (state.prepared) {
-            if (preparedIsFresh(state.prepared)) schedulePreparedExpiry(state.prepared);
-            else invalidatePrepared();
+        if (nonce === state.scanNonce) {
+            state.executing = false;
+            setBusyButton(button, false, '', 'Confirm Alchemy in Wallet');
+            button.disabled = true;
+            render();
         }
-        button.disabled = !state.prepared;
-        renderSummary();
     }
+    await scanWallet();
 }
 
 function handleWalletChange(session) {

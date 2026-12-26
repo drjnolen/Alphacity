@@ -28,9 +28,10 @@ const jsonFile = (input) => ({ name: 'project.json', mimeType: 'application/json
             res.end(data);
         });
     });
+    const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome', headless: true });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    await context.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
     const errors = [];
     context.on('page', (page) => page.on('pageerror', (error) => errors.push(error.message)));
     const url = `http://127.0.0.1:${server.address().port}/launchpad/`;

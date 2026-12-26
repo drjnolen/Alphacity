@@ -105,3 +105,68 @@ test('retired Nitter route returns 410 without contacting public mirrors', async
     assert.equal(response.status, 410);
     assert.equal(response.headers.get('access-control-allow-origin'), '*');
 });
+
+test('analysis proxy accepts the Intel client, fixes generation options and withholds the wallet address', async t => {
+    const { default: proxy } = await import('../api/openai-proxy/worker.js');
+    const html = require('node:fs').readFileSync(path.join(__dirname, '../intel/index.html'), 'utf8');
+    const source = html.slice(html.indexOf('async function callOpenAI'), html.indexOf('function buildPortfolioSummary'));
+    const endpoint = 'https://proxy.example';
+    const wallet = '0x' + 'a'.repeat(64);
+    const origin = 'https://alphacity.tech';
+    const summary = `Wallet address: ${wallet}\n\nTOKEN BALANCES:\n- SUI: 5`;
+    const expected = { portfolio: 'example', yield: 'sample' };
+    let sent;
+    const upstream = t.mock.method(globalThis, 'fetch', async (url, options) => {
+        sent = JSON.parse(options.body);
+        return Response.json({ choices: [{ message: { content: JSON.stringify(expected) } }] });
+    });
+    const clientFetch = async (url, options) => {
+        const payload = JSON.parse(options.body);
+        payload.max_tokens = 100000;
+        payload.n = 4;
+        payload.messages[0].content = 'client instruction';
+        const request = new Request(url, { ...options, headers: { ...options.headers, Origin: origin }, body: JSON.stringify(payload) });
+        const response = await proxy.fetch(request, {
+            OPENAI_API_KEY: 'fixture',
+            ANALYSIS_LIMITER: { limit: async () => ({ success: true }) },
+        });
+        assert.equal(response.headers.get('Cache-Control'), 'no-store');
+        assert.equal(response.headers.get('Access-Control-Allow-Origin'), origin);
+        return response;
+    };
+    const callOpenAI = new Function('fetchWithTimeout', 'OPENAI_PROXY_URL', 'MAX_AI_RESPONSE_TOKENS', 'buildPortfolioSummary',
+        source + '; return callOpenAI;')(clientFetch, endpoint, 1400, () => summary);
+    assert.deepEqual(await callOpenAI({}), expected);
+    assert.equal(upstream.mock.callCount(), 1);
+    assert.equal(sent.max_tokens, 1400);
+    assert.equal(sent.n, undefined);
+    assert.equal(sent.messages[1].content, 'TOKEN BALANCES:\n- SUI: 5');
+    assert.doesNotMatch(JSON.stringify(sent), /client instruction|0xaaaa/);
+});
+
+test('analysis proxy bounds streamed inputs, rejects invalid requests and fails closed without a limiter', async t => {
+    const { default: proxy } = await import('../api/openai-proxy/worker.js');
+    const upstream = t.mock.method(globalThis, 'fetch', () => new Response('provider details', { status: 401 }));
+    const request = (body, origin = 'https://alphacity.tech', contentType = 'application/json') =>
+        new Request('https://proxy.example', { method: 'POST', headers: { Origin: origin, 'Content-Type': contentType }, body });
+    const env = { OPENAI_API_KEY: 'fixture', ANALYSIS_LIMITER: { limit: async () => ({ success: false }) } };
+    const body = JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: [{ role: 'system' }, { role: 'user', content:
+            `PORTFOLIO DATA:\nWallet address: 0x${'1'.repeat(64)}\n\nTOKEN BALANCES: None detected\n\nReturn ONLY a valid JSON object` }],
+    });
+    for (const [input, status] of [
+        [request(body, 'https://other.example'), 403],
+        [request(body, undefined, 'text/plain'), 415],
+        [request('x'.repeat(32769)), 413],
+        [request('invalid'), 400],
+        [request('{"messages":[]}'), 400],
+        [request(body), 429],
+    ]) assert.equal((await proxy.fetch(input, env)).status, status);
+    assert.equal((await proxy.fetch(request(body), { OPENAI_API_KEY: 'fixture' })).status, 503);
+    assert.equal(upstream.mock.callCount(), 0);
+    env.ANALYSIS_LIMITER.limit = async () => ({ success: true });
+    const failure = await proxy.fetch(request(body), env);
+    assert.equal(failure.status, 502);
+    assert.doesNotMatch(await failure.text(), /provider details/);
+});

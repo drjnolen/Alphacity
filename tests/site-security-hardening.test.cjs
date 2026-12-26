@@ -13,7 +13,7 @@ function listSiteHtmlPages() {
     const out = [];
     function walk(dir) {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-            if (dir === root && ['node_modules', '.git'].includes(entry.name)) continue;
+            if (['node_modules', '.git', '_site'].includes(entry.name)) continue;
             if (dir === root && entry.name === 'climb') {
                 for (const climbEntry of fs.readdirSync(path.join(root, 'climb'), { withFileTypes: true })) {
                     if (climbEntry.isFile() && climbEntry.name.endsWith('.html')) {
@@ -34,6 +34,18 @@ function listSiteHtmlPages() {
 const allHtmlPages = listSiteHtmlPages();
 
 const strictNoInlineScriptPages = [
+    'index.html',
+    'airdrop/index.html',
+    'asunder/index.html',
+    'construct/index.html',
+    'districts/index.html',
+    'launchpad/index.html',
+    'pay/index.html',
+    'pay/request/index.html',
+    'secrets/index.html',
+    'swap/index.html',
+    'tools/index.html',
+    'venture/index.html',
     'staking/index.html',
     'alchemy/index.html',
     'mint/index.html',
@@ -103,21 +115,22 @@ test('Sluice enables external wallet connector styles and allows Slush Web Walle
 });
 
 test('swap and airdrop use locally bundled AlphaCitySui.Transaction and revalidate wallet address before signing', () => {
-    const swap = read('swap/index.html');
-    const airdrop = read('airdrop/index.html');
+    const swap = read('swap/app.js');
+    assert.match(read('swap/index.html'), /src="\/swap\/app\.js" defer/);
+    const airdrop = read('airdrop/app.js');
     const suiSource = read('shared/sui-client-source.js');
 
     assert.match(suiSource, /\bTransaction,/);
     assert.match(swap, /window\.AlphaCitySui\?\.Transaction/);
     assert.match(swap, /Wallet changed while preparing this swap/);
-    assert.match(swap, /function escapeHtml\(s\)[\s\S]*&quot;[\s\S]*&#39;/);
+    assert.doesNotMatch(swap, /\.innerHTML\s*=|insertAdjacentHTML/);
 
     assert.match(airdrop, /window\.AlphaCitySui\?\.Transaction/);
     assert.match(airdrop, /Wallet changed while preparing this airdrop/);
 });
 
 test('airdrop NFT grid and CSV preview render safely without innerHTML XSS sinks', () => {
-    const airdrop = read('airdrop/index.html');
+    const airdrop = read('airdrop/app.js');
     assert.doesNotMatch(airdrop, /<img src="\$\{nft\.imageUrl\}"/);
     assert.doesNotMatch(airdrop, /onerror="this\.src=/);
     assert.match(airdrop, /safeNftImageUrl/);

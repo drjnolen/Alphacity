@@ -175,7 +175,7 @@ test('Slush initial manual connect does not disconnect first and does not double
                 async connect() {
                     connectCalls += 1;
                     if (shouldReject) throw new Error('User rejected the request');
-                    slush.accounts = [{ address: '0xslush1', chains: ['sui:mainnet'] }];
+                    slush.accounts = [{ address: '0xa11', chains: ['sui:mainnet'] }];
                     return { accounts: slush.accounts };
                 },
             },
@@ -196,7 +196,7 @@ test('Slush initial manual connect does not disconnect first and does not double
 
     shouldReject = false;
     const session = await connector.connect();
-    assert.equal(session.address, '0xslush1');
+    assert.equal(session.address, '0xa11');
     assert.equal(connectCalls, 2);
     assert.equal(disconnectCalls, 0);
 
@@ -258,7 +258,7 @@ test('native Slush extension overrides Slush web wallet and chain-only change ev
             'standard:connect': {
                 async connect() {
                     webConnects += 1;
-                    return { accounts: [{ address: '0xweb', chains: ['sui:mainnet'] }] };
+                    return { accounts: [{ address: '0xc11', chains: ['sui:mainnet'] }] };
                 },
             },
         },
@@ -272,7 +272,7 @@ test('native Slush extension overrides Slush web wallet and chain-only change ev
             'standard:connect': {
                 async connect() {
                     nativeConnects += 1;
-                    slushExtension.accounts = [{ address: '0xnative', chains: ['sui:mainnet'] }];
+                    slushExtension.accounts = [{ address: '0xb11', chains: ['sui:mainnet'] }];
                     return { accounts: slushExtension.accounts };
                 },
             },
@@ -289,18 +289,18 @@ test('native Slush extension overrides Slush web wallet and chain-only change ev
 
     const connector = windowObj.AlphaCityWalletConnector.create({ button });
     const session = await connector.connect();
-    assert.equal(session.address, '0xnative');
+    assert.equal(session.address, '0xb11');
     assert.equal(nativeConnects, 1);
     assert.equal(webConnects, 0);
 
     // Emit a chain-only change event with empty accounts while wallet.accounts is still active
     changeHandler({ chains: ['sui:mainnet'], accounts: [] });
-    assert.equal(connector.getSession()?.address, '0xnative');
+    assert.equal(connector.getSession()?.address, '0xb11');
 
     // Emit an actual account switch
-    slushExtension.accounts = [{ address: '0xnative-2', chains: ['sui:mainnet'] }];
+    slushExtension.accounts = [{ address: '0xb22', chains: ['sui:mainnet'] }];
     changeHandler({ accounts: slushExtension.accounts });
-    assert.equal(connector.getSession()?.address, '0xnative-2');
+    assert.equal(connector.getSession()?.address, '0xb22');
     connector.destroy();
 });
 
@@ -321,14 +321,14 @@ test('connector signs and executes via sui:signTransaction when sui:signAndExecu
         features: {
             'standard:connect': {
                 async connect() {
-                    signOnlyWallet.accounts = [{ address: '0xsignonly', chains: ['sui:mainnet'] }];
+                    signOnlyWallet.accounts = [{ address: '0xd11', chains: ['sui:mainnet'] }];
                     return { accounts: signOnlyWallet.accounts };
                 },
             },
             'sui:signTransaction': {
                 async signTransaction({ transaction, account, chain }) {
                     assert.equal(transaction, 'mock-tx');
-                    assert.equal(account.address, '0xsignonly');
+                    assert.equal(account.address, '0xd11');
                     assert.equal(chain, 'sui:mainnet');
                     return { bytes: 'AQID', signature: 'c2ln' };
                 },
@@ -395,3 +395,56 @@ test('legacy Sui Wallet and standard Slush normalize into one slot so native Slu
     connector.destroy();
 });
 
+test('a pending silent connection cannot restore an account after a cross-tab change', async () => {
+    const session = address => ({ walletName: 'Slush', address });
+    const { windowObj, button, registerStandardWallet } = createConnectorHarness({
+        initialStorage: { alphacity_wallet: JSON.stringify(session('0x111')) },
+    });
+    const started = Promise.withResolvers();
+    const pending = Promise.withResolvers();
+    const reconnected = Promise.withResolvers();
+    let calls = 0;
+    registerStandardWallet({
+        id: 'com.mystenlabs.suiwallet', name: 'Slush', chains: ['sui:mainnet'], accounts: [],
+        features: { 'standard:connect': {
+            async connect() {
+                if (calls++ === 0) {
+                    started.resolve();
+                    return pending.promise;
+                }
+                return { accounts: [{ address: '0x222', chains: ['sui:mainnet'] }] };
+            },
+        } },
+    });
+    const connector = windowObj.AlphaCityWalletConnector.create({
+        button, onChange: next => { if (next) reconnected.resolve(next.address); },
+    });
+    try {
+        await started.promise;
+        windowObj.dispatchEvent({ type: 'storage', key: 'alphacity_wallet', newValue: JSON.stringify(session('0x222')) });
+        await new Promise(resolve => setTimeout(resolve, 10));
+        pending.resolve({ accounts: [{ address: '0x111', chains: ['sui:mainnet'] }] });
+        assert.equal(await reconnected.promise, '0x222');
+    } finally {
+        connector.destroy();
+    }
+});
+
+test('explicit on-chain failures do not resolve as successful wallet actions', async () => {
+    const { windowObj, button, registerStandardWallet } = createConnectorHarness();
+    const account = { address: '0xff', chains: ['sui:mainnet'] };
+    windowObj.AlphaCitySui = { getTransactionReceipt: result => result };
+    registerStandardWallet({
+        id: 'com.mystenlabs.suiwallet', name: 'Slush', chains: ['sui:mainnet'], accounts: [account],
+        features: {
+            'standard:connect': { connect: async () => ({ accounts: [account] }) },
+            'sui:signAndExecuteTransaction': {
+                signAndExecuteTransaction: async () => ({ status: 'failure', error: 'Execution failed' }),
+            },
+        },
+    });
+    const connector = windowObj.AlphaCityWalletConnector.create({ button });
+    await connector.connect();
+    await assert.rejects(connector.signAndExecuteTransaction({}), /Execution failed/);
+    connector.destroy();
+});

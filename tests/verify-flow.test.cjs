@@ -231,3 +231,28 @@ test('short links keep missing-session and expired-session recovery', async () =
   await expired.click('newLinkButton');
   assert.deepEqual(expired.navigations, [active.restart_url]);
 });
+
+test('a changed wallet invalidates the outstanding ownership signature', async () => {
+  const view = await page();
+  const signing = view.sign('0x1');
+  view.options.onChange({ address: '0x2' });
+  await view.click('signButton');
+  await signing;
+  assert.equal(view.signatures.length, 1);
+  assert.equal(view.calls.length, 1);
+  assert.match(view.element('walletNotice').textContent, /wallet changed/i);
+  assert.equal(view.element('signButton').disabled, false);
+});
+
+test('verification requests do not follow redirects and return links stay on Telegram', async () => {
+  const view = await page({ context: { ...active, restart_url: 'https://unrelated.example/next',
+    telegram_return_url: 'https://test@t.me/bot' } });
+  await view.sign();
+  for (const { options } of view.calls) {
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.credentials, 'omit');
+  }
+  await view.click('resultNewLinkButton');
+  await view.click('resultTelegramButton');
+  assert.deepEqual(view.navigations, []);
+});

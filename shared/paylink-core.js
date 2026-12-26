@@ -37,7 +37,7 @@
 
     function normalizeDecimals(decimals) {
         const parsed = Number(decimals);
-        if (!Number.isInteger(parsed) || parsed < 0 || parsed > 18) {
+        if (!/^\d{1,2}$/.test(String(decimals)) || !Number.isInteger(parsed) || parsed < 0 || parsed > 18) {
             throw new Error('Token decimals must be an integer from 0 to 18.');
         }
         return parsed;
@@ -68,6 +68,7 @@
         const opts = options || {};
         const scale = 10n ** BigInt(precision);
         const whole = atomic / scale;
+        if (!precision) return whole.toString();
         const fraction = (atomic % scale).toString().padStart(precision, '0');
         const trimmed = opts.keepTrailingZeros ? fraction : fraction.replace(/0+$/, '');
         return trimmed ? `${whole}.${trimmed}` : whole.toString();
@@ -168,7 +169,7 @@
                 createdAt: value.createdAt,
             });
             invoice.paymentStatus = value.paymentStatus === 'paid' ? 'paid' : 'pending';
-            invoice.lastCheckedAt = value.lastCheckedAt || null;
+            invoice.lastCheckedAt = text(value.lastCheckedAt) || null;
             invoice.detectedAt = value.detectedAt || null;
             invoice.chainTimestamp = value.chainTimestamp || null;
             invoice.transactionDigest = text(value.transactionDigest) || null;
@@ -231,7 +232,7 @@
 
     function escapeCsvCell(value) {
         let output = String(value == null ? '' : value);
-        if (/^[=+\-@]/.test(output)) output = `'${output}`;
+        if (/^\s*[=+\-@]/.test(output)) output = `'${output}`;
         return `"${output.replace(/"/g, '""')}"`;
     }
 

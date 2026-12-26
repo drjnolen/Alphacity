@@ -24,7 +24,7 @@
         ::-webkit-scrollbar-track { background: #1F2937; }
         ::-webkit-scrollbar-thumb { background: #374151; border-radius: 4px; }
         ::-webkit-scrollbar-thumb:hover { background: #4B5563; }
-        
+
         .glass-panel {
             background: rgba(31, 41, 55, 0.7);
             backdrop-filter: blur(10px);
@@ -85,11 +85,11 @@
         }
 
     </style>
-  <script src="/shared/wallet-sync.js"></script>
-  <script src="/shared/wallet-connector.js"></script>
-  <script src="/shared/sui-client.js"></script>
-  <script src="/shared/staking-credits.js"></script>
-  <script src="/staking/transaction-client.js"></script>
+  <script defer src="/shared/wallet-sync.js"></script>
+  <script defer src="/shared/wallet-connector.js"></script>
+  <script defer src="/shared/sui-client.js"></script>
+  <script defer src="/shared/staking-credits.js"></script>
+  <script defer src="/staking/transaction-client.js"></script>
   <script defer src="/staking/transaction-confirmation.js"></script>
   <script defer src="/staking/app.js"></script>
   <script defer src="/staking/citizens-preview.js"></script>
@@ -126,7 +126,7 @@
 
     <main class="flex-grow container mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div id="staking-status" class="hidden" role="status" aria-live="polite"></div>
-        
+
         <!-- Dashboard Stats Grid -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
             <!-- Stat 1: TVL -->
@@ -171,10 +171,10 @@
         </div>
 
         <div id="staking-layout" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            
+
             <!-- Left Column: Main Interactions -->
             <div id="staking-primary-column" class="lg:col-span-2">
-                
+
                 <!-- Asset Type Switcher -->
                 <div class="flex space-x-2 mb-4 bg-dark-bg p-1 rounded-xl inline-flex border border-gray-800">
                     <button id="switch-token" class="px-6 py-2 rounded-lg font-bold text-sm transition-all bg-brand-primary text-white shadow-lg">
@@ -457,7 +457,7 @@
 
             <!-- Right Sidebar: Info & History -->
             <div id="staking-sidebar" class="space-y-6">
-                
+
                 <!-- My Position Card -->
                 <div class="bg-dark-card rounded-xl p-6 shadow-lg border border-gray-800">
                     <div class="flex items-center justify-between gap-2 mb-4">
@@ -595,10 +595,5 @@
             &copy; 2024 Alpha City. All rights reserved.
         </div>
     </footer>
-
-    <!-- 
-      THIS IS THE CRITICAL LINE THAT CONNECTS THE FILES 
-      It tells the browser to load 'main.js' as a module.
-    -->
 </body>
 </html>

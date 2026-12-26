@@ -5,8 +5,9 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
-const page = fs.readFileSync(path.join(root, 'pay', 'index.html'), 'utf8');
-const requestPage = fs.readFileSync(path.join(root, 'pay', 'request', 'index.html'), 'utf8');
+const readPay = (file) => fs.readFileSync(path.join(root, 'pay', file), 'utf8');
+const page = readPay('index.html') + readPay('app.js');
+const requestPage = readPay('request/index.html') + readPay('request/app.js');
 const walletConnector = fs.readFileSync(path.join(root, 'shared', 'wallet-connector.js'), 'utf8');
 const portal = fs.readFileSync(path.join(root, 'tools', 'index.html'), 'utf8');
 const clientSource = fs.readFileSync(path.join(root, 'shared', 'paylink-client-source.js'), 'utf8');
@@ -79,10 +80,12 @@ test('Slush links include direct mobile fields and the complete URI required by 
 
 test('stored invoices are upgraded to payer and Slush URLs without changing payment identity', () => {
     assert.match(page, /function upgradePaylinkUrls\(items\)/);
-    assert.match(page, /Client\.createSlushUniversalUrl\(invoice\.paymentUri, Config\.slushPaymentBaseUrl\)/);
-    assert.match(page, /Client\.createPayerRequestUrl\(invoice, Config\.payerRequestBaseUrl\)/);
-    assert.match(page, /return \{ \.\.\.invoice, slushUrl, payerUrl, universalUrl: payerUrl \}/);
-    assert.match(page, /if \(upgraded\.changed\) persistInvoices\(\)/);
+    assert.match(page, /const paymentUri = Client\.createPaymentUri\(invoice\)/);
+    assert.match(page, /Client\.createSlushUniversalUrl\(paymentUri, Config\.slushPaymentBaseUrl\)/);
+    assert.match(page, /Client\.createPayerRequestUrl\(\{ paymentUri \}, Config\.payerRequestBaseUrl\)/);
+    assert.match(page, /upgraded\.push\(\{ \.\.\.invoice, paymentUri, slushUrl, payerUrl, universalUrl: payerUrl \}\)/);
+    assert.match(page, /if \(upgraded\.changed\)[^}]+persistInvoices\(\)/);
+
 });
 
 test('the public payer page shows label and memo before continuing to Slush', () => {
@@ -176,17 +179,13 @@ test('Paylink dependencies are exact and included in the normal production build
     for (const script of page.matchAll(/<script src="\/shared\/[^"]+"([^>]*)>/g)) assert.match(script[1], /\bdefer\b/);
 });
 
-test('the inline Paylink controller parses as JavaScript', () => {
-    const scripts = [...page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
-    assert.ok(scripts.length >= 2);
-    const controller = scripts.at(-1)[1];
-    assert.doesNotThrow(() => new vm.Script(controller, { filename: 'pay/index.html:inline-controller.js' }));
-});
-
-test('the inline public request controller parses as JavaScript', () => {
-    const scripts = [...requestPage.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
-    assert.ok(scripts.length >= 3);
-    assert.doesNotThrow(() => new vm.Script(scripts.at(-1)[1], { filename: 'pay/request/index.html:inline-controller.js' }));
+test('Paylink controllers are deferred and run without inline script permissions', () => {
+    for (const dir of ['', 'request/']) {
+        const html = readPay(dir + 'index.html');
+        assert.match(html, /script-src 'self';/);
+        assert.ok(html.includes('<script src="/pay/' + dir + 'app.js" defer></script>'));
+        assert.doesNotThrow(() => new vm.Script(readPay(dir + 'app.js')));
+    }
 });
 
 test('Payment Kit creates and parses the exact registry-backed request URI', async () => {

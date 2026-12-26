@@ -133,6 +133,24 @@
         return '';
     }
 
+    // Both operator interfaces inspect the first bytes only, with bounded reads
+    // even when a folder contains thousands of files.
+    async function readMediaSignatures(files, isCurrent = () => true) {
+        const signatures = new Map();
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(8, files.length) }, async () => {
+            while (next < files.length && isCurrent()) {
+                const file = files[next++];
+                try {
+                    signatures.set(file, new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+                } catch (_) {
+                    // Missing bytes fail validation with the affected file name.
+                }
+            }
+        }));
+        return signatures;
+    }
+
     function validateMediaSignature(fileName, value) {
         const extension = mediaExtension(fileName);
         const detected = mediaTypeFromBytes(value);
@@ -242,10 +260,8 @@
             const limit = readNumber(typeof entry === 'string' ? walletLimit : (entry?.limit ?? walletLimit), `${prefix} allowlist row ${allowIndex + 1} limit`, errors, { min: 1, max: 10_000 });
             return { address, limit };
         }) : [];
-        const duplicateAllowlist = allowlist
-            .map((entry) => entry.address)
-            .filter((address, allowIndex, addresses) => address && addresses.indexOf(address) !== allowIndex);
-        if (duplicateAllowlist.length) errors.push(`${prefix} contains duplicate allowlist addresses.`);
+        const addresses = allowlist.map(entry => entry.address).filter(Boolean);
+        if (new Set(addresses).size !== addresses.length) errors.push(`${prefix} contains duplicate allowlist addresses.`);
         if (allowlistOnly && !allowlist.length) errors.push(`${prefix} is allowlist-only but has no allowlist entries.`);
         if (!allowlistOnly && allowlist.length) errors.push(`${prefix} is public but contains allowlist entries that the contract would ignore.`);
         return {
@@ -721,6 +737,7 @@
         prepareLaunch,
         slugify,
         suiToMist,
+        readMediaSignatures,
         validateMediaSignature,
         validateMediaBaseUrl,
         validateSubmission,

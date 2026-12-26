@@ -7,7 +7,14 @@
     const byId = (id) => document.getElementById(id);
     const escapeHtml = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
     const value = (id) => byId(id).value.trim();
-    const intValue = (id, fallback) => Number.parseInt(value(id), 10) || fallback;
+    const intValue = (id, fallback) => value(id) === '' ? fallback : Number(value(id));
+    function mediaRelease() {
+        return core.validateMediaBaseUrl(value('media-base-url'), { requireReleasePath: true, collectionId: value('slug') });
+    }
+    function clearMediaConfirmation() {
+        byId('media-release-verified').checked = false;
+        updateExportButton();
+    }
 
     function localDateTime(timestamp) {
         const date = new Date(timestamp - new Date(timestamp).getTimezoneOffset() * 60_000);
@@ -28,6 +35,7 @@
             twitter: value('twitter'),
             heroFile: value('hero-file'),
             mediaBaseUrl: value('media-base-url'),
+            mediaReleaseVerified: byId('media-release-verified').checked,
             royaltyBps: intValue('royalty-bps', 0),
             platformFeeBps: intValue('platform-fee-bps', 0),
             maxPerTx: intValue('max-per-tx', 5),
@@ -55,10 +63,16 @@
         };
     }
 
-    function setValue(id, next) { if (next != null) byId(id).value = next; }
+    function setValue(id, next) { byId(id).value = next ?? ''; }
 
     function populate(project) {
+        if (!project || typeof project !== 'object' || Array.isArray(project) ||
+            (project.stages != null && !Array.isArray(project.stages))) throw new Error('Invalid collection project.');
+        const stage = project.stages?.[0] || {};
+        const start = stage.startTime ? localDateTime(Date.parse(stage.startTime)) : '';
+        const end = stage.endTime ? localDateTime(Date.parse(stage.endTime)) : '';
         state.imported = project;
+        clearMediaConfirmation();
         setValue('name', project.name);
         setValue('slug', project.id);
         setValue('creator-name', project.creatorName || project.creator?.name);
@@ -73,11 +87,10 @@
         setValue('platform-fee-bps', project.platformFeeBps);
         setValue('max-per-tx', project.maxPerTx);
         byId('assignment-policy-equivalent').checked = project.assignmentPolicy === core.ASSIGNMENT_POLICY;
-        const stage = project.stages?.[0] || {};
         setValue('stage-name', stage.name);
         setValue('price-sui', stage.priceSui);
-        if (stage.startTime) setValue('start-time', localDateTime(Date.parse(stage.startTime)));
-        if (stage.endTime) setValue('end-time', localDateTime(Date.parse(stage.endTime)));
+        setValue('start-time', start);
+        setValue('end-time', end);
         setValue('wallet-limit', stage.walletLimit);
         byId('allowlist-only').checked = Boolean(stage.allowlistOnly);
         setValue('package-id', project.contract?.packageId);
@@ -125,12 +138,13 @@
     function renderReadiness(result) {
         const project = result?.project || core.normalizeProject(formProject()).value;
         const connected = Boolean(state.wallet);
+        const release = mediaRelease();
         const hasContract = core.isValidSuiAddress(value('package-id')) && core.isValidSuiAddress(value('drop-id'));
         byId('readiness-list').innerHTML = [
             readinessRow(Boolean(project.name && project.creatorAddress), 'Preferences complete', 'Collection identity and payout destination'),
             readinessRow(Boolean(state.csvText), 'Metadata loaded', state.csvName || 'CSV required'),
             readinessRow(state.mediaFiles.length > 0, 'Media loaded', `${state.mediaFiles.length} file${state.mediaFiles.length === 1 ? '' : 's'} selected`),
-            readinessRow(/^https:\/\//i.test(value('media-base-url')), 'Hosted media recorded', value('media-base-url') || 'HTTPS base URL required for export'),
+            readinessRow(release.valid && byId('media-release-verified').checked, 'Hosted media verified', release.error || release.url),
             readinessRow(Boolean(result?.valid), 'Package validated', result ? `${result.errors.length} errors · ${result.warnings.length} warnings` : 'Run validation'),
             readinessRow(connected, 'Operator wallet connected', connected ? state.wallet.address : 'Required only for on-chain publication'),
             readinessRow(hasContract, 'Contract published', hasContract ? 'Package and drop IDs recorded' : 'Complete after multisig publication'),
@@ -139,7 +153,9 @@
 
     function updateExportButton() {
         const button = byId('export-bundle');
-        const ready = Boolean(state.validation?.valid && core.isValidSuiAddress(value('platform-treasury')) && /^https:\/\//i.test(value('media-base-url')));
+        const treasury = core.normalizeSuiAddress(value('platform-treasury'));
+        const ready = Boolean(state.validation?.valid && treasury && !/^0x0+$/.test(treasury)
+            && mediaRelease().valid && byId('media-release-verified').checked);
         button.disabled = !ready;
         button.className = ready
             ? 'rounded-xl bg-brand-secondary px-5 py-3 font-bold text-gray-900 shadow-lg shadow-yellow-500/20 hover:bg-yellow-300'
@@ -147,7 +163,7 @@
     }
 
     function validate(showEmptyErrors = true) {
-        const result = core.validateSubmission(formProject(), state.csvText, state.mediaFiles);
+        const result = core.validateSubmission(formProject(), state.csvText, state.mediaFiles, { requireMediaSignatures: true });
         state.validation = result;
         const badge = byId('validation-badge');
         if (!state.csvText && !showEmptyErrors) {
@@ -178,16 +194,39 @@
     byId('metadata-file').addEventListener('change', async (event) => {
         const file = event.target.files?.[0];
         if (!file) return;
-        state.csvText = await file.text();
-        state.csvName = file.name;
-        byId('csv-file-label').textContent = `${file.name} · ${(file.size / 1024).toFixed(1)} KB`;
+        clearMediaConfirmation();
+        state.csvText = '';
+        state.csvName = '';
+        validate(false);
+        try {
+            if (file.size > 50 * 1024 * 1024) throw new Error('Metadata CSV must be 50 MB or smaller.');
+            const text = await file.text();
+            if (event.target.files[0] !== file) return;
+            state.csvText = text;
+            state.csvName = file.name;
+            byId('csv-file-label').textContent = file.name;
+        } catch (error) {
+            if (event.target.files[0] !== file) return;
+            byId('csv-file-label').textContent = 'Could not read CSV. Choose it again.';
+            alert(error.message);
+        }
         validate();
     });
 
-    byId('media-files').addEventListener('change', (event) => {
-        state.mediaFiles = Array.from(event.target.files || []);
-        const bytes = state.mediaFiles.reduce((total, file) => total + file.size, 0);
-        byId('media-file-label').textContent = `${state.mediaFiles.length} files · ${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    byId('media-files').addEventListener('change', async (event) => {
+        clearMediaConfirmation();
+        const files = Array.from(event.target.files || []);
+        const current = () => event.target.files[0] === files[0];
+        state.mediaFiles = [];
+        byId('media-file-label').textContent = 'Checking media…';
+        validate(false);
+        const signatures = await core.readMediaSignatures(files, current);
+        if (!current()) return;
+        state.mediaFiles = files.map(file => ({
+            name: file.name, size: file.size, type: file.type, signatureBytes: signatures.get(file),
+        }));
+        const bytes = files.reduce((total, file) => total + file.size, 0);
+        byId('media-file-label').textContent = files.length + ' files · ' + (bytes / 1024 / 1024).toFixed(1) + ' MB';
         validate();
     });
 
@@ -223,6 +262,10 @@
         if (['file', 'checkbox'].includes(input.type)) return;
         input.addEventListener('change', () => validate(false));
     });
+    for (const field of ['media-base-url', 'slug', 'hero-file', 'name']) {
+        byId(field).addEventListener('input', clearMediaConfirmation);
+    }
+    byId('media-release-verified').addEventListener('change', () => validate(false));
     byId('allowlist-only').addEventListener('change', () => validate(false));
     byId('assignment-policy-equivalent').addEventListener('change', () => validate(false));
     ['media-base-url', 'platform-treasury', 'package-id', 'drop-id', 'upgrade-authority', 'display-authority', 'admin-authority'].forEach((id) => byId(id).addEventListener('input', () => { renderReadiness(state.validation); updateExportButton(); }));

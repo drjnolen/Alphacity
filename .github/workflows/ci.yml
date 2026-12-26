@@ -34,3 +34,6 @@ jobs:
           npm run test:climb
           npm audit --audit-level=high
           npm --prefix climb/game audit --audit-level=high
+
+      - name: Check Pages artifact
+        run: node scripts/stage-pages.mjs

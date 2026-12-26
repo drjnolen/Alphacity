@@ -1,3 +1,4 @@
+import { cityHoldings } from './city-holdings.mjs';
 import { SuiGrpcClient } from '@mysten/sui/grpc';
 import { SuiGraphQLClient } from '@mysten/sui/graphql';
 import { Transaction } from '@mysten/sui/transactions';
@@ -377,6 +378,29 @@ function transactionFilter(query = {}) {
         return { function: [fn.package, fn.module, fn.function].filter(Boolean).join('::') };
     }
     return {};
+}
+
+// Wallet-standard may return only a digest and encoded effects. Keep that
+// receipt unconfirmed until the caller obtains an explicit execution status.
+export function getTransactionReceipt(result) {
+    const tx = result?.FailedTransaction ?? result?.Transaction ?? result;
+    const digest = [tx?.digest, tx?.effects?.transactionDigest, result?.certificate?.transactionDigest, result?.digest]
+        .find(value => typeof value === 'string' && value.trim())?.trim() || '';
+    const statuses = [tx?.effects?.status, tx?.status];
+    let status = 'unknown';
+    for (const item of statuses) {
+        const label = typeof item === 'string' ? item : item?.status;
+        if (item?.success === false || /^fail(?:ure|ed)?$/i.test(label)) {
+            status = 'failure';
+            break;
+        }
+        if (item?.success === true || /^success$/i.test(label)) status = 'success';
+    }
+    if (result?.FailedTransaction || result?.$kind === 'FailedTransaction') status = 'failure';
+    const error = status === 'failure'
+        ? executionErrorMessage(tx?.effects?.status?.error ?? tx?.status?.error ?? tx?.error) || 'Transaction failed on-chain.'
+        : '';
+    return { digest, status, error };
 }
 
 export function createSuiDataLayer(config = {}) {
@@ -810,7 +834,9 @@ export function createSuiDataLayer(config = {}) {
 
     return {
         rpc,
+        getTransactionReceipt,
         graphql,
+        getCityHoldings: address => cityHoldings(rpc, address),
         createStakeTransaction({ sender, coinType, packageId, poolId, clockId, amount, lockDays }) {
             const transaction = new Transaction();
             const balance = BigInt(amount);

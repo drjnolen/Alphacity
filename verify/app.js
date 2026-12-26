@@ -61,6 +61,9 @@
   let telegramReturnUrl = '';
   let contextLoading = false;
   let submissionInFlight = false;
+  let signing = false;
+  let walletRevision = 0;
+  document.getElementById('current-year').textContent = String(new Date().getFullYear());
 
   const walletCard = document.getElementById('walletCard');
   const connectWalletButton = document.getElementById('connectWalletButton');
@@ -229,10 +232,11 @@
   }
 
   function handleWalletChange(session) {
+    walletRevision++;
     selectedSignature = '';
     document.getElementById('signedStatus').hidden = true;
     signButton.hidden = false;
-    signButton.disabled = false;
+    signButton.disabled = signing || submissionInFlight;
     if (!session) {
       selectedAddress = '';
       reviewPanel.hidden = true;
@@ -275,11 +279,22 @@
     if (!walletConnector || !selectedAddress) {
       throw new Error('Choose the wallet and account you want to register first.');
     }
+    const revision = walletRevision;
     const message = new TextEncoder().encode(ownershipMessage(selectedAddress));
     const result = await walletConnector.signPersonalMessage(message);
+    if (revision !== walletRevision) throw new Error('The wallet changed. Review the new account and sign again.');
     const signature = toBase64(result && result.signature ? result.signature : result);
     if (!signature) throw new Error('The wallet returned an invalid signature.');
     return signature;
+  }
+
+  function telegramUrl(value) {
+    try {
+      const url = new URL(value);
+      if (!['https://t.me', 'https://telegram.me', 'https://web.telegram.org'].includes(url.origin) ||
+          url.protocol !== 'https:' || url.username || url.password) return '';
+      return url.href;
+    } catch (_) { return ''; }
   }
 
   function setRecoveryButtons() {
@@ -292,7 +307,7 @@
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const response = await fetch(url, { ...options, signal: controller.signal });
+      const response = await fetch(url, { ...options, redirect: 'error', credentials: 'omit', signal: controller.signal });
       let result;
       try {
         result = await response.json();
@@ -323,8 +338,8 @@
         },
         CONTEXT_TIMEOUT_MS
       );
-      restartUrl = result.restart_url || '';
-      telegramReturnUrl = result.telegram_return_url || '';
+      restartUrl = telegramUrl(result.restart_url) || '';
+      telegramReturnUrl = telegramUrl(result.telegram_return_url) || '';
       setRecoveryButtons();
       if (!response.ok || !result.success) {
         throw new Error(result.error || 'This verification link is unavailable.');
@@ -438,8 +453,8 @@
         },
         SUBMISSION_TIMEOUT_MS
       );
-      restartUrl = result.restart_url || restartUrl;
-      telegramReturnUrl = result.telegram_return_url || telegramReturnUrl;
+      restartUrl = telegramUrl(result.restart_url) || restartUrl;
+      telegramReturnUrl = telegramUrl(result.telegram_return_url) || telegramReturnUrl;
       setRecoveryButtons();
       showResult(result, response.ok);
     } catch (error) {
@@ -496,6 +511,8 @@
   });
 
   signButton.addEventListener('click', async () => {
+    if (signing || submissionInFlight) return;
+    signing = true;
     clearNotice('walletNotice');
     signButton.disabled = true;
     setBusy(true, 'Waiting for your wallet signature…');
@@ -515,11 +532,13 @@
       );
       track('transaction_sign', { status: 'failure' });
     } finally {
+      signing = false;
       setBusy(false);
     }
   });
 
   changeButton.addEventListener('click', async () => {
+    if (signing || submissionInFlight) return;
     try {
       clearNotice('walletNotice');
       if (!walletConnector) throw new Error('The wallet connector is not ready.');

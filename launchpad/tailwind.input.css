@@ -5,3 +5,5 @@
 @source './operator-app.js';
 @source './operator/index.html';
 @source '../mint/index.html';
+@source './operator/operator.js';
+@source '../mint/app-source.js';

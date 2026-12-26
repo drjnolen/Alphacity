@@ -7,7 +7,11 @@ const canvas=$('#battle'), ctx=canvas.getContext('2d'), dialog=$('#dialog'), ins
 const n2=n=>String(n).padStart(2,'0');
 const get=key=>{try{return JSON.parse(localStorage.getItem('asunder.v1.'+key))}catch{return null}};
 function set(key,data){try{localStorage.setItem('asunder.v1.'+key,JSON.stringify(data))}catch{}}
-let prefs={music:58,sfx:72,mute:false,track:'auto',reduced:matchMedia('(prefers-reduced-motion:reduce)').matches,...get('prefs')};
+const prefs={music:58,sfx:72,mute:false,track:'auto',reduced:matchMedia('(prefers-reduced-motion:reduce)').matches};
+const settings=get('prefs');
+for(const key of ['music','sfx'])if(Number.isFinite(settings?.[key]))prefs[key]=Math.min(100,Math.max(0,settings[key]));
+for(const key of ['mute','reduced'])if(typeof settings?.[key]==='boolean')prefs[key]=settings[key];
+if(settings?.track==='synth'||Object.hasOwn(AudioDirector.tracks,settings?.track))prefs.track=settings.track;
 const adversaries={
   ai:{name:'The Singularity',color:'#62f899',art:0,desc:'This AI council judges and erases citizens. Its green and silver machines carry out each sentence, from the smallest surveillance drone to the final siege unit.'},
   neural:{name:'Neuralifes',color:'#ff7846',art:50,desc:'Citizens wired to the propaganda network since birth. Their red and orange pursuit suits drive them toward the core. Slow them before they break through.'},
@@ -37,6 +41,10 @@ const sectors=groups.flatMap(([group,keys])=>keys.map(id=>({...regions[id],...DI
 const findZone=id=>sectors.findIndex(s=>s.id===id);
 const labels=['','Intro','Low','Moderate','High','Extreme'];
 const saveKey=idx=>({city:'save',foundry:'foundry-save'})[sectors[idx].id]||sectors[idx].id+'-save';
+function readSave(idx,key=saveKey(idx)){
+  const saved=get(key), {id,map}=sectors[idx];
+  return Defense.validSave(saved?.state,id,map.slots.length)?saved:null;
+}
 const stored=get('zone');
 let zone=typeof stored==='number'?findZone(stored?'foundry':'city'):Math.max(0,findZone(stored));
 const sector=()=>sectors[zone];
@@ -53,8 +61,10 @@ function record(id,state){
 const unlocked=id=>records[id].normal===3;
 const complete=id=>unlocked(id)&&records[id].hard===3;
 sectors.forEach(({id},i)=>{
-  records[id]={normal:0,hard:0,...get('stars-'+id)};
-  const previous=get(saveKey(i));
+  records[id]={normal:0,hard:0};
+  const best=get('stars-'+id);
+  for(const mode of ['normal','hard'])if([1,2,3].includes(best?.[mode]))records[id][mode]=best[mode];
+  const previous=readSave(i);
   if(previous?.state)record(id,previous.state);
 });
 const stars=n=>`<span class="stars" role="img" aria-label="${n} of 3 stars">${[1,2,3].map(i=>`<i class="${i<=n?'lit':''}"></i>`).join('')}</span>`;
@@ -64,7 +74,7 @@ function honors(id){
   return `<div class="honors"><div><b>Normal</b>${stars(r.normal)}</div>
     <div><b>Hard</b>${unlocked(id)?stars(r.hard):'<small>Locked</small>'}</div></div>`;
 }
-const parked=id=>get('parked-'+id);
+const parked=id=>readSave(findZone(id),'parked-'+id);
 const goal=id=>complete(id)?'Sector complete':unlocked(id)?'Finish Hard at 20/20 to complete this sector.':
   parked(id)?'Hard run saved. Finish Normal at 20/20 to resume.':'Finish Normal at 20/20 to unlock Hard.';
 const hardButton=id=>unlocked(id)?button('new.hard',parked(id)?'Resume Hard':'Play Hard'):'<button disabled>Hard locked</button>';
@@ -154,8 +164,8 @@ function init(difficulty='normal',restore=null){
     sites[i].style.left=x/16+'%';sites[i].style.top=y/7.46+'%';
   });
   messages=sector().calls?Object.fromEntries(sector().calls.map((call,i)=>[2+i*3,call])):id==='foundry'?foundryIntel:cityIntel;
-  speed=restore?.speed||1;
-  answers=restore?.answers||{};
+  speed=[1,2,3].includes(restore?.speed)?restore.speed:1;
+  answers=restore?.answers&&typeof restore.answers==='object'?restore.answers:{};
   lastKey='';
   toast('');deselect();hide();
   if(game.phase==='combat')pause();
@@ -331,7 +341,7 @@ function show(name,html,wide=false,locked=false){
   $('#scrim').hidden=false;dialog.focus({preventScroll:true});dialog.scrollTop=0;
   music();
 }
-function hide(){modal='';$('#scrim').hidden=true;music()}
+function hide(){modal='';$('#scrim').hidden=true;music();prev=0;requestFrame()}
 function pause(){
   save();
   const tracks=AudioDirector.tracks;
@@ -407,7 +417,7 @@ function showSectors(){
 function look(i){
 
   const {id,owner,group,number,face,name,desc,intro,difficulty:base}=sectors[i];
-  let state=i===zone?game:get(saveKey(i))?.state;
+  let state=i===zone?game:readSave(i)?.state;
   if(state?.difficulty==='hard'&&!unlocked(id))state=null;
   const inProgress=state&&!['victory','defeat'].includes(state.phase)&&(state.towers.length||state.wave>1||state.phase==='combat');
   all('.area').forEach((el,index)=>el.setAttribute('aria-pressed',index===i));
@@ -433,7 +443,7 @@ function travel(idx,mode){
   if(!mode&&idx===zone&&game.active){hide();return}
   save();zone=idx;
   if(mode){startMode(mode);return}
-  const loaded=get(saveKey(idx)),finished=['defeat','victory'].includes(loaded?.state?.phase);
+  const loaded=readSave(idx),finished=['defeat','victory'].includes(loaded?.state?.phase);
   init(loaded?.state.difficulty||'normal',finished?null:loaded);save();
 }
 function startMode(mode){
@@ -622,6 +632,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('contextmenu',e=>{e.preventDefault();if(!modal)deselect()});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){if(!modal&&game.phase==='combat')pause();save()}
+  else requestFrame();
   audio.setMusic(prefs.mute||document.hidden?0:prefs.music/100);
   prev=0;
 });
@@ -637,8 +648,18 @@ function resize(){
   canvas.width=Math.round(1600*s);canvas.height=Math.round(746*s);
   ctx.setTransform(s,0,0,s,0,0);
   tip.hidden=true;
+  requestFrame();
+}
+// The canvas is static beneath a modal. Redraw it once on resize or resume.
+let framePending=false;
+function requestFrame(){
+  if(framePending||document.hidden)return;
+  framePending=true;
+  requestAnimationFrame(frame);
 }
 function frame(now){
+  framePending=false;
+  if(document.hidden)return;
   const dt=prev?Math.min(.12,(now-prev)*.001):0;prev=now;
   if(!modal){
     t+=dt;game.update(dt,speed);
@@ -673,8 +694,8 @@ function frame(now){
   });
   render.draw(ctx,{towers:game.towers.map(project),enemies:game.enemies.map(project)},t,modal?0:dt);
   ctx.restore();
-  requestAnimationFrame(frame);
+  if(!modal)requestFrame();
 }
 window.addEventListener('resize',resize);
-resize();volume();init('normal',get(saveKey(zone)));requestAnimationFrame(frame);
+resize();volume();init('normal',readSave(zone));
 })();

@@ -1,8 +1,6 @@
 (function () {
     'use strict';
 
-    const CITY_TYPE = '0x308fa16c7aead43e3a49a4ff2e76205ba2a12697234f4fe80a2da66515284060::city::CITY';
-    const CITY_STAKING_TYPE = '0x008856d5d6d60a088f6153dbe6f7697d19f81d1d0403695c9e9fbaecdc8b29a9::city_staking::UserStake<0x308fa16c7aead43e3a49a4ff2e76205ba2a12697234f4fe80a2da66515284060::city::CITY>';
     const GATE_THRESHOLD = 1000000n * (10n ** 9n); // 1M CITY (9 decimals)
 
     function track(eventName, properties) {
@@ -20,188 +18,139 @@
         return;
     }
 
-    // Immediately hide body for gated pages on page load
-    let styleEl = null;
-    if (!isToolsPage) {
-        styleEl = document.getElementById('tools-gate-style');
-        if (!styleEl) {
-            styleEl = document.createElement('style');
-            styleEl.id = 'tools-gate-style';
-            styleEl.textContent = 'body { display: none !important; }';
-            document.head.appendChild(styleEl);
-        }
+    let styleEl = document.getElementById('tools-gate-style');
+    let currentAddress;
+    let generation = 0;
+    let expiresAt = 0;
+
+    function hideTool() {
+        if (isToolsPage || styleEl) return;
+        styleEl = document.createElement('style');
+        styleEl.id = 'tools-gate-style';
+        styleEl.textContent = 'body { display: none !important; }';
+        document.head.appendChild(styleEl);
     }
 
-    async function rpc(method, params) {
-        if (!window.AlphaCitySui?.rpc) throw new Error('SUI data client failed to load');
-        return window.AlphaCitySui.rpc(method, params);
-    }
-
-    async function fetchBalances(address) {
+    function readCache(address) {
         try {
-            // Fetch liquid balance
-            const balanceData = await rpc('suix_getBalance', [address, CITY_TYPE]);
-            const liquid = BigInt(balanceData?.totalBalance || '0');
-
-            // Fetch staked balance
-            const stakedData = await rpc('suix_getOwnedObjects', [
-                address,
-                { filter: { StructType: CITY_STAKING_TYPE }, options: { showContent: true } },
-                null,
-                50
-            ]);
-            let staked = 0n;
-            if (stakedData && stakedData.data) {
-                for (const obj of stakedData.data) {
-                    const amt = obj?.data?.content?.fields?.staked_amount;
-                    if (amt) staked += BigInt(amt);
-                }
+            const cachedThreshold = sessionStorage.getItem('alphacity_gate_threshold');
+            const liquid = sessionStorage.getItem('alphacity_gate_liquid');
+            const staked = sessionStorage.getItem('alphacity_gate_staked');
+            const verified = Number(sessionStorage.getItem('alphacity_gate_verified_at'));
+            const age = Date.now() - verified;
+            if (sessionStorage.getItem('alphacity_gate_address') === address &&
+                cachedThreshold === GATE_THRESHOLD.toString() && age >= 0 && age < 300000 &&
+                /^\d{1,30}$/.test(liquid) && /^\d{1,30}$/.test(staked)) {
+                return { liquid: BigInt(liquid), staked: BigInt(staked), verified };
             }
-
-            return { liquid, staked, total: liquid + staked };
-        } catch (e) {
-            console.error('Failed to fetch balance from SUI data service:', e);
-            throw e;
-        }
+        } catch (_) { /* Verification can run without session storage. */ }
+        return null;
     }
 
-    async function verifyAccess(address) {
-        // Check session storage cache
-        const cachedAddress = sessionStorage.getItem('alphacity_gate_address');
-        const cachedStatus = sessionStorage.getItem('alphacity_gate_status');
-        const cachedLiquid = sessionStorage.getItem('alphacity_gate_liquid');
-        const cachedStaked = sessionStorage.getItem('alphacity_gate_staked');
-        const cachedThreshold = sessionStorage.getItem('alphacity_gate_threshold');
-        const age = Date.now() - Number(sessionStorage.getItem('alphacity_gate_verified_at'));
-
-        if (cachedAddress === address && cachedStatus && cachedThreshold === GATE_THRESHOLD.toString() && age >= 0 && age < 300000 && /^\d+$/.test(cachedLiquid) && /^\d+$/.test(cachedStaked)) {
-            track('gate_check', { result: cachedStatus, source: 'cache' });
-            handleResult(
-                cachedStatus === 'unlocked',
-                BigInt(cachedLiquid || '0'),
-                BigInt(cachedStaked || '0'),
-                false
-            );
-            return;
-        }
-
+    function writeCache(address, liquid, staked, verified) {
         try {
-            const { liquid, staked, total } = await fetchBalances(address);
-            const isAllowed = total >= GATE_THRESHOLD;
-            track('gate_check', { result: isAllowed ? 'unlocked' : 'locked', source: 'rpc' });
-
-            if (currentAddress !== address) return;
             sessionStorage.removeItem('alphacity_gate_verified_at');
             sessionStorage.setItem('alphacity_gate_address', address);
-            sessionStorage.setItem('alphacity_gate_status', isAllowed ? 'unlocked' : 'locked');
+            sessionStorage.setItem('alphacity_gate_status', liquid + staked >= GATE_THRESHOLD ? 'unlocked' : 'locked');
             sessionStorage.setItem('alphacity_gate_liquid', liquid.toString());
             sessionStorage.setItem('alphacity_gate_staked', staked.toString());
             sessionStorage.setItem('alphacity_gate_threshold', GATE_THRESHOLD.toString());
-            sessionStorage.setItem('alphacity_gate_verified_at', Date.now().toString());
-
-            handleResult(isAllowed, liquid, staked, true);
-        } catch (e) {
-            console.error('Verify access error:', e);
-            track('gate_check', { result: 'error', source: 'rpc' });
-            window.AlphaCityTelemetry?.error('gate_check', e);
-            if (isToolsPage) {
-                const event = new CustomEvent('alphacity-gate-error', { detail: e.message });
-                window.dispatchEvent(event);
-            } else {
-                window.location.href = `/tools/?redirect=${encodeURIComponent(window.location.pathname)}&reason=rpc_error&error=${encodeURIComponent(e.message)}`;
-            }
-        }
+            sessionStorage.setItem('alphacity_gate_verified_at', String(verified));
+        } catch (_) { /* Storage is optional. */ }
     }
 
-    function handleResult(isAllowed, liquid, staked, fromRpc) {
-        window.alphacityGate = {
-            connected: true,
-            address: currentAddress,
-            liquid: liquid.toString(),
-            staked: staked.toString(),
-            total: (liquid + staked).toString(),
-            isAllowed: isAllowed,
-            fromRpc: fromRpc
-        };
+    function publish(detail) {
+        window.alphacityGate = detail;
+        if (isToolsPage) window.dispatchEvent(new CustomEvent('alphacity-gate-update', { detail }));
+    }
 
-        if (isToolsPage) {
-            const event = new CustomEvent('alphacity-gate-update', {
-                detail: window.alphacityGate
+    function redirect(reason) {
+        window.location.replace('/tools/?redirect=' + encodeURIComponent(window.location.pathname) + '&reason=' + reason);
+    }
+
+    async function verifyAccess(address, request) {
+        try {
+            const cached = readCache(address);
+            const { liquid, staked } = cached || await window.AlphaCitySui.getCityHoldings(address);
+            if (request !== generation) return;
+            const verified = cached?.verified ?? Date.now();
+            expiresAt = verified + 300000;
+            if (!cached) writeCache(address, liquid, staked, verified);
+            const total = liquid + staked;
+            const isAllowed = total >= GATE_THRESHOLD;
+            track('gate_check', { result: isAllowed ? 'unlocked' : 'locked', source: cached ? 'cache' : 'rpc' });
+            publish({
+                connected: true, address, isAllowed, fromRpc: !cached,
+                liquid: String(liquid), staked: String(staked), total: String(total),
             });
-            window.dispatchEvent(event);
-        }
-
-        if (isAllowed) {
-            if (styleEl) {
-                styleEl.remove();
+            if (isAllowed) {
+                styleEl?.remove();
                 styleEl = null;
+            } else if (!isToolsPage) {
+                hideTool();
+                redirect('locked');
             }
+        } catch (error) {
+            if (request !== generation) return;
+            expiresAt = Date.now() + 30000;
+            track('gate_check', { result: 'error', source: 'rpc' });
+            window.AlphaCityTelemetry?.error('gate_check', error);
+            hideTool();
+            publish({ connected: false, error: true });
+            if (isToolsPage) window.dispatchEvent(new CustomEvent('alphacity-gate-error'));
+            else redirect('rpc_error');
+        }
+    }
+
+    function checkWalletSession(event) {
+        let session;
+        if (event?.type === 'alphacity-wallet-change') {
+            session = event.detail;
         } else {
-            if (!isToolsPage) {
-                window.location.href = `/tools/?redirect=${encodeURIComponent(window.location.pathname)}&locked=true`;
-            }
+            try { session = JSON.parse(localStorage.getItem('alphacity_wallet')); }
+            catch (_) { session = null; }
         }
-    }
-
-    let currentAddress = undefined;
-
-    function checkWalletSession() {
-        const raw = localStorage.getItem('alphacity_wallet');
-        let addr = null;
-        if (raw) {
+        const address = session?.walletName && typeof session.address === 'string' &&
+            /^0x[0-9a-f]{1,64}$/i.test(session.address) ? session.address : null;
+        if (address === currentAddress && (!expiresAt || Date.now() < expiresAt)) return;
+        if (address !== currentAddress) {
+            hideTool();
+            publish({ connected: false, checking: Boolean(address) });
+        }
+        currentAddress = address;
+        expiresAt = 0;
+        generation++;
+        if (address) {
+            verifyAccess(address, generation).finally(scheduleWalletCheck);
+        } else {
+            track('gate_check', { result: 'no_wallet', source: 'session' });
             try {
-                addr = JSON.parse(raw).address;
-            } catch (_) {}
-        }
-
-        if (addr !== currentAddress) {
-            currentAddress = addr;
-            if (!addr) {
-                track('gate_check', { result: 'no_wallet', source: 'session' });
-                sessionStorage.removeItem('alphacity_gate_verified_at');
-                sessionStorage.removeItem('alphacity_gate_address');
-                sessionStorage.removeItem('alphacity_gate_status');
-                sessionStorage.removeItem('alphacity_gate_liquid');
-                sessionStorage.removeItem('alphacity_gate_staked');
-                sessionStorage.removeItem('alphacity_gate_threshold');
-
-                window.alphacityGate = { connected: false };
-
-                if (isToolsPage) {
-                    window.dispatchEvent(new CustomEvent('alphacity-gate-update', {
-                        detail: window.alphacityGate
-                    }));
-                } else {
-                    window.location.href = `/tools/?redirect=${encodeURIComponent(window.location.pathname)}&reason=no_wallet`;
+                for (const key of ['verified_at', 'address', 'status', 'liquid', 'staked', 'threshold']) {
+                    sessionStorage.removeItem('alphacity_gate_' + key);
                 }
-            } else {
-                verifyAccess(addr);
-            }
+            } catch (_) {}
+            if (!isToolsPage) redirect('no_wallet');
         }
     }
 
-    // Run immediately, then poll only while the page is visible. Storage events
-    // keep wallet changes responsive without waking a hidden dashboard.
-    let sessionPollTimer = null;
+    // Wallet events handle account changes. Recheck balances only when the
+    // five-minute cache expires, or on return to a visible or restored tab.
+    let timer;
     function scheduleWalletCheck() {
-        clearTimeout(sessionPollTimer);
-        if (document.hidden) return;
-        sessionPollTimer = setTimeout(() => {
-            checkWalletSession();
-            scheduleWalletCheck();
-        }, 1500);
+        clearTimeout(timer);
+        if (document.hidden || !expiresAt) return;
+        timer = setTimeout(checkWalletSession, Math.max(0, expiresAt - Date.now()));
     }
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) clearTimeout(sessionPollTimer);
-        else {
-            checkWalletSession();
-            scheduleWalletCheck();
-        }
+        if (!document.hidden) checkWalletSession();
+        scheduleWalletCheck();
+    });
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) checkWalletSession();
     });
     window.addEventListener('storage', event => {
-        if (event.key === 'alphacity_wallet') checkWalletSession();
+        if (event.key === 'alphacity_wallet' || event.key === null) checkWalletSession();
     });
     window.addEventListener('alphacity-wallet-change', checkWalletSession);
     checkWalletSession();
-    scheduleWalletCheck();
 })();
