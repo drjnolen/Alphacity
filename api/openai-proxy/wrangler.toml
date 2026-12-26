@@ -2,6 +2,12 @@ name = "alphacity-openai-proxy"
 main = "worker.js"
 compatibility_date = "2024-12-01"
 
+# Independent budget for the paid analysis endpoint.
+[[ratelimits]]
+name = "ANALYSIS_LIMITER"
+namespace_id = "1003"
+simple = { limit = 6, period = 60 }
+
 # Optional: set ALLOWED_ORIGINS to restrict which domains can call the proxy.
 # Defaults to https://alphacity.tech if not set.
 # [vars]

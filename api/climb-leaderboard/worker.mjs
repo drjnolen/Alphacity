@@ -1,6 +1,7 @@
 import {verifyPersonalMessageSignature} from '@mysten/sui/verify';
 import {SuiGrpcClient} from '@mysten/sui/grpc';
 import {fetchEligibility} from '../../climb/eligibility.mjs';
+import {leaderboardChallenge} from './challenge.mjs';
 
 export const SEASON = 'uprising-1';
 const HEROES = ['glitchborn', 'chainbreaker', 'nodewalker', 'coinbroker'];
@@ -8,7 +9,7 @@ const DAY = 86_400_000;
 const MAX_RUN_AGE = 30 * DAY;
 const SESSION_AGE = DAY;
 const fail = (status, message) => { throw Object.assign(new Error(message), {status}); };
-const walletAddress = value => /^0x[\da-f]{64}$/i.test(value ?? '') ? value.toLowerCase() : fail(400, 'Invalid wallet address.');
+const walletAddress = value => typeof value === 'string' && /^0x[\da-f]{64}$/i.test(value) ? value.toLowerCase() : fail(400, 'Invalid wallet address.');
 const idValue = value => typeof value === 'string' && /^[\w-]{10,80}$/.test(value) ? value : fail(400, 'Invalid run or challenge ID.');
 export function usernameValue(value) {
   const name = typeof value === 'string' ? value.trim().replace(/ +/g, ' ') : '';
@@ -19,7 +20,7 @@ async function hash(value) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
 }
 async function bodyOf(request) {
-  if (!(request.headers.get('content-type') ?? '').startsWith('application/json')) fail(415, 'JSON is required.');
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) fail(415, 'JSON is required.');
   if (Number(request.headers.get('content-length')) > 16384) fail(413, 'Request too large.');
   const reader = request.body?.getReader();
   if (!reader) fail(400, 'Missing request.');
@@ -86,7 +87,7 @@ export function createWorker({now = Date.now, verify = verifyPersonalMessageSign
         const data = await bodyOf(request);
         if (path === '/v1/auth/challenge') {
           const wallet = walletAddress(data.wallet), id = crypto.randomUUID(), expiresAt = time + 300000;
-          const message = `Alpha City Climb leaderboard\nSign in to record ranked runs and choose a public username.\nNo transaction or fee.\nOrigin: ${origin}\nWallet: ${wallet}\nNonce: ${id}\nExpires: ${new Date(expiresAt).toISOString()}`;
+          const message = leaderboardChallenge({origin, wallet, id, expiresAt});
           await stmt('INSERT INTO challenges VALUES (?,?,?,?,?)', id, wallet, origin, message, expiresAt).run();
           return json({id, message, expiresAt});
         }

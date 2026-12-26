@@ -72,10 +72,12 @@
         return String(direction).toUpperCase() === 'DOWN' ? 1 - up : up;
     }
 
-    function quotePosition(market, direction, amount) {
+    function quotePosition(market, direction, amount, now = Date.now()) {
+        if (!Number.isFinite(market?.expiry) || market.expiry <= now) throw new Error('Market closed. Select an open market.');
         const stake = Number(amount);
         if (!Number.isFinite(stake) || stake <= 0) throw new Error('Enter a paper position greater than 0 USDC.');
         if (stake > 10000) throw new Error('Paper positions are capped at 10,000 USDC in this preview.');
+        if (round(stake, 2) !== stake) throw new Error('Use at most two decimal places.');
         const probability = marketDirectionProbability(market, direction);
         const shares = stake / probability;
         const payout = shares;
@@ -111,7 +113,7 @@
         if (!market?.id) throw new Error('Choose a valid market.');
         const side = String(direction || '').toUpperCase();
         if (!['UP', 'DOWN'].includes(side)) throw new Error('Choose UP or DOWN.');
-        const quote = quotePosition(market, side, amount);
+        const quote = quotePosition(market, side, amount, now);
         const identity = String(address || 'guest');
         return Object.freeze({
             id: `paper-${now}-${hashString(`${market.id}:${side}:${identity}:${now}`).toString(16)}`,
@@ -153,7 +155,7 @@
 
     function formatCountdown(expiry, now = Date.now()) {
         const value = countdown(expiry, now);
-        if (value.expired) return 'Settling';
+        if (value.expired) return 'Closed';
         if (value.days) return `${value.days}d ${String(value.hours).padStart(2, '0')}h`;
         return `${String(value.hours).padStart(2, '0')}:${String(value.minutes).padStart(2, '0')}:${String(value.seconds).padStart(2, '0')}`;
     }
@@ -171,6 +173,12 @@
     function positionStorageKey(address) {
         const identity = String(address || 'guest').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 72) || 'guest';
         return `ac_predict_paper_positions_v1:${identity}`;
+    }
+
+    function savePositions(storage, address, positions) {
+        const latest = positions.slice(-100);
+        storage.setItem(positionStorageKey(address), JSON.stringify(latest));
+        return latest;
     }
 
     function missionProgress(positions) {
@@ -206,6 +214,7 @@
         formatCountdown,
         formatStrike,
         positionStorageKey,
+        savePositions,
         missionProgress,
         buildShareText,
     });

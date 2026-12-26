@@ -16,7 +16,8 @@
     <style>
         body { background: radial-gradient(circle at 12% 0%, rgba(59,130,246,.18), transparent 34%), linear-gradient(180deg,#111827 0%,#0b1120 100%); }
         .glass-panel { background: rgba(31,41,55,.82); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.06); }
-        .field { width: 100%; border-radius: .75rem; border: 1px solid #374151; background: rgba(17,24,39,.8); padding: .75rem .875rem; color: white; outline: none; }
+        .field { min-width: 0; width: 100%; border-radius: .75rem; border: 1px solid #374151; background: rgba(17,24,39,.8); padding: .75rem .875rem; color: white; outline: none; }
+        main .grid > * { min-width: 0; }
         .field:focus { border-color: #3B82F6; box-shadow: 0 0 0 3px rgba(59,130,246,.12); }
         .drop-zone { border: 1px dashed #4B5563; transition: border-color .2s, background-color .2s; }
         .drop-zone:hover { border-color: #3B82F6; background: rgba(59,130,246,.06); }
@@ -44,8 +45,8 @@
             <p class="mt-4 max-w-3xl text-lg leading-8 text-dark-text-secondary">Load the project's preferences, metadata CSV, and media folder. This workspace validates the package and exports the normalized bundle AlphaCity uses to publish the collection.</p>
         </section>
 
-        <div class="grid gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
-            <div class="space-y-8">
+        <div class="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
+            <div class="min-w-0 space-y-8">
                 <section class="rounded-3xl p-6 shadow-glow glass-panel md:p-8">
                     <div class="flex flex-wrap items-start justify-between gap-4">
                         <div><p class="text-xs font-semibold uppercase tracking-[.22em] text-blue-300">01 · Preferences</p><h2 class="mt-2 text-2xl font-bold text-white">Project and payout details</h2></div>
@@ -117,7 +118,8 @@
                     <div><p class="text-xs font-semibold uppercase tracking-[.22em] text-brand-secondary">05 · Publication bundle</p><h2 class="mt-2 text-2xl font-bold text-white">Generate operator handoff</h2></div>
                     <p class="mt-3 text-sm leading-6 text-dark-text-secondary">The bundle contains public launch configuration and exact on-chain initialization data. It never contains a private key or seed phrase.</p>
                     <div class="mt-6 grid gap-5 md:grid-cols-2">
-                        <label class="text-sm font-medium text-gray-200 md:col-span-2">Hosted media base URL<input id="media-base-url" class="field mt-2" type="url" placeholder="https://cdn.example.com/collection"><span class="mt-2 block text-xs font-normal leading-5 text-dark-text-secondary">Upload and verify the media first; filenames from the CSV are appended to this URL.</span></label>
+                        <label class="text-sm font-medium text-gray-200 md:col-span-2">Hosted media base URL<input id="media-base-url" class="field mt-2" type="url" placeholder="https://cdn.example.com/collection/releases/…/media"><span class="mt-2 block text-xs font-normal leading-5 text-dark-text-secondary">Use the R2 release URL for this collection. Filenames from the CSV are appended to this URL.</span></label>
+                        <label class="flex items-start gap-3 rounded-xl border border-yellow-400/20 bg-yellow-400/5 p-4 text-sm text-yellow-100 md:col-span-2"><input id="media-release-verified" type="checkbox" class="mt-1 h-4 w-4 accent-yellow-300"><span>I verified the R2 release manifest, published images, and bucket lock for this collection.</span></label>
                         <label class="text-sm font-medium text-gray-200 md:col-span-2">AlphaCity treasury address<input id="platform-treasury" class="field mt-2 font-mono text-sm" placeholder="0x…" autocomplete="off" spellcheck="false"></label>
                         <label class="text-sm font-medium text-gray-200">Published package ID <span class="text-dark-text-secondary">(optional)</span><input id="package-id" class="field mt-2 font-mono text-sm" placeholder="0x…"></label>
                         <label class="text-sm font-medium text-gray-200">Shared drop object ID <span class="text-dark-text-secondary">(optional)</span><input id="drop-id" class="field mt-2 font-mono text-sm" placeholder="0x…"></label>
@@ -157,9 +159,9 @@
     </main>
 
     <footer class="mt-12 border-t border-white/5 py-8"><div class="container mx-auto px-4 text-center text-sm text-dark-text-secondary">Alpha City managed NFT launch workflow.</div></footer>
-    <script src="/shared/wallet-sync.js"></script>
-    <script src="/shared/wallet-connector.js"></script>
-    <script src="/shared/launchpad-core.js"></script>
-    <script src="/launchpad/operator/operator.js"></script>
+    <script defer src="/shared/wallet-sync.js"></script>
+    <script defer src="/shared/wallet-connector.js"></script>
+    <script defer src="/shared/launchpad-core.js"></script>
+    <script defer src="/launchpad/operator/operator.js"></script>
 </body>
 </html>

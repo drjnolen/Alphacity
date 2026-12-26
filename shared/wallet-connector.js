@@ -709,7 +709,7 @@
 
         function handleAccountsChanged(accounts) {
             if (!adapter || busy || accountSwitchInProgress) return;
-            const addresses = accountAddresses(accounts);
+            const addresses = accountAddresses(accounts).filter(isValidSuiAddress);
             if (!addresses.length) {
                 update(null, '');
                 return;
@@ -791,6 +791,8 @@
                     }) || nextAddress;
                     await nextAdapter.selectAccount(chosenAddress);
                 }
+                if (destroyed || (automatic && preferredSession !== reconnectSession)) return session();
+                if (!isValidSuiAddress(chosenAddress)) throw new Error('Wallet returned an invalid Sui address.');
                 update(nextAdapter, chosenAddress);
                 const switchedProvider = switchingFrom &&
                     walletKey(switchingFrom.name) !== walletKey(nextAdapter.name);
@@ -814,6 +816,11 @@
             } finally {
                 busy = false;
                 render();
+                // A new cross-tab session may have arrived while the previous
+                // provider was still resolving. Resume only that new request.
+                if (!destroyed && !address && reconnectSession && reconnectSession !== preferredSession && !reconnectTimer) {
+                    scheduleReconnect(reconnectSession);
+                }
             }
         }
 
@@ -906,6 +913,10 @@
             track('transaction_sign', { status: 'requested' });
             try {
                 const result = await adapter.signAndExecuteTransaction(transaction);
+                const receipt = root.AlphaCitySui?.getTransactionReceipt?.(result);
+                if (receipt?.status === 'failure') {
+                    throw Object.assign(new Error(receipt.error || 'The transaction failed on chain.'), { receipt });
+                }
                 track('transaction_sign', { status: 'succeeded' });
                 return result;
             } catch (error) {
@@ -945,11 +956,14 @@
             reconnectTimer = setTimeout(async () => {
                 reconnectTimer = null;
                 if (destroyed || address || busy || !reconnectSession) return;
+                const pending = reconnectSession;
                 try {
-                    await connect({ automatic: true, preferredSession: reconnectSession });
+                    await connect({ automatic: true, preferredSession: pending });
+                    if (pending !== reconnectSession) return;
                     reconnectSession = null;
                     reconnectAttempt = 0;
                 } catch (_) {
+                    if (pending !== reconnectSession) return;
                     reconnectAttempt += 1;
                     if (reconnectAttempt < delays.length) scheduleReconnect(reconnectSession);
                 }
@@ -960,7 +974,7 @@
             if (!nextSession) {
                 clearReconnectTimer();
                 reconnectSession = null;
-                if (address || adapter) update(null, '', true);
+                if (address || adapter) update(null, '', true, false);
                 return;
             }
             if (matchesPreferredWallet(walletName, nextSession.walletName) && nextSession.address === address) return;
@@ -969,7 +983,7 @@
         }
 
         function handleStorage(event) {
-            if (event.key !== CANONICAL_KEY) return;
+            if (event.key !== CANONICAL_KEY && event.key !== null) return;
             let nextSession = null;
             try {
                 const parsed = JSON.parse(event.newValue || 'null');
@@ -987,7 +1001,7 @@
             handleExternalSession(event.detail || null);
         }
 
-        button.addEventListener('click', () => {
+        function handleButtonClick() {
             track('wallet_dialog', { action: address ? 'options' : 'connect' });
             const action = address ? walletOptions() : connect();
             action.catch((error) => {
@@ -1006,7 +1020,8 @@
                     cancelLabel: 'OK',
                 });
             });
-        });
+        }
+        button.addEventListener('click', handleButtonClick);
 
         if (autoReconnect) {
             window.addEventListener('storage', handleStorage);
@@ -1038,6 +1053,7 @@
             getConnection,
             destroy() {
                 destroyed = true;
+                button.removeEventListener?.('click', handleButtonClick);
                 clearReconnectTimer();
                 if (autoReconnect) {
                     window.removeEventListener('storage', handleStorage);

@@ -36,3 +36,17 @@ runtime dependency just to import CSS.
 
 Both dependency audits remain enabled in CI and deployment. There are no advisory
 ignores, forced transitive overrides, or audit-threshold exceptions.
+
+## Check the public site
+
+After building, run `node scripts/stage-pages.mjs` from a clean checkout with no existing
+`_site/` directory. The Pages workflow runs it after configuring the public
+endpoints so the Intel script hash covers the final page. Publish only the
+generated `_site/` directory. New routes or dynamically loaded media directories
+must also be registered in `scripts/stage-pages.mjs`.
+
+With Playwright and Chrome available, run `node tests/site.browser.cjs` and
+`node tests/launchpad.browser.cjs`. Set `BROWSER_CHANNEL=msedge` to use Edge
+and `PLAYWRIGHT_MODULE` to the package path if installed outside the project.
+The site test stages a fresh temporary copy. Both suites block external page
+requests. No wallet, key, or network balances are needed.

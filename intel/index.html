@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#111827">
     <meta name="color-scheme" content="dark">
     <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; frame-src 'self' https://www.tradingview-widget.com; object-src 'none'; base-uri 'self'; form-action 'self'">
     <title>CITY Intelligence Terminal - Alpha City</title>
     <script defer src="/shared/telemetry-config.js"></script>
     <script defer src="/shared/telemetry.js"></script>
@@ -573,10 +573,9 @@
                         <h3 class="text-xs font-semibold uppercase tracking-wider text-dark-text-secondary flex items-center gap-2">
                             <span>📈</span> SUI / USDT (Binance)
                         </h3>
+                        <a href="https://www.tradingview.com/chart/?symbol=BINANCE%3ASUIUSDT" target="_blank" rel="noopener noreferrer" class="text-xs text-brand-primary hover:underline">TradingView ↗</a>
                     </div>
-                    <div class="w-full flex-1 rounded-lg overflow-hidden" id="tradingview-chart-container">
-                        <!-- Injected dynamically by TV script -->
-                    </div>
+                    <div class="w-full flex-1 rounded-lg overflow-hidden" id="tradingview-chart-container"></div>
                 </div>
 
                 <!-- Time & Weather Widget -->
@@ -1180,7 +1179,6 @@
     // CONSTANTS
     // =========================================================
     const MAX_OBJECTS_TO_FETCH        = 50;    // max owned objects to retrieve per RPC call
-    const PRICE_FETCH_TIMEOUT_MS      = 5000;  // ms before giving up on the CoinGecko price request
     const MAX_AI_RESPONSE_TOKENS      = 1400;  // OpenAI max_tokens for the analysis response
     const MIN_HOLDING_VALUE_USD       = 0.25;  // minimum tracked holding value when market data is available
     const MIN_TRACKED_TOKEN_BALANCE   = 100;   // fallback minimum token count when no price is available
@@ -1199,8 +1197,8 @@
     // =========================================================
     let connectedAddress = null;
     let portfolioData    = null;
-    let latestSuiPriceUsd = null;
-    let walletConnector = null;
+    let walletController = null;
+    let analyzing = false;
 
     // =========================================================
     // WALLET CONNECTION
@@ -1208,10 +1206,13 @@
     const connectBtn = document.getElementById('connect-wallet-btn');
 
     function disconnectWallet() {
+        walletController?.abort();
+        walletController = null;
+        analyzing = false;
         connectedAddress = null;
         portfolioData = null;
-        latestSuiPriceUsd = null;
         hide('portfolio-panel');
+        hide('staked-panel');
         hide('user-activity-panel');
         hide('lp-panel');
         const lpSummary = document.getElementById('lp-summary');
@@ -1222,26 +1223,31 @@
         show('ai-idle');
         hide('ai-locked');
         hide('ai-results');
+        hide('ai-thinking');
         hide('ai-error');
+        for (const id of ['ai-analysis-content', 'ai-yield-content', 'staked-summary', 'token-list', 'connected-address']) {
+            document.getElementById(id).textContent = '';
+        }
         refreshAnalyzeBtn();
     }
 
     async function handleSharedWalletChange(session) {
         const nextAddress = session?.address || null;
         if (nextAddress === connectedAddress) return;
-        if (!nextAddress) {
-            disconnectWallet();
-            return;
-        }
+        disconnectWallet();
+        if (!nextAddress) return;
 
+        walletController = new AbortController();
+        const { signal } = walletController;
         connectedAddress = nextAddress;
         hide('connect-prompt');
         show('portfolio-panel');
         document.getElementById('connected-address').textContent = nextAddress;
         try {
-            await loadPortfolioData(nextAddress);
+            await loadPortfolioData(nextAddress, signal);
+            if (!signal.aborted) updateAccessState();
         } catch (error) {
-            showError(error?.message || 'Unable to load this wallet.');
+            if (!signal.aborted) showError(error?.message || 'Unable to load this wallet.');
         }
     }
 
@@ -1398,7 +1404,7 @@
     }
 
     // Cache for coin metadata fetched from RPC
-    const coinMetadataCache = {};
+    const coinMetadataCache = Object.create(null);
     const KNOWN_COIN_DECIMALS = Object.freeze({
         // Native Circle USDC on Sui. Pool objects can omit the leading 0x.
         'dba34672e30cb065b1f93e3ab55318768fd6fef66c15942c9f7cb846e2f900e7::usdc::usdc': 6,
@@ -1413,23 +1419,33 @@
 
     async function fetchCoinDecimals(coinType) {
         if (coinType in coinMetadataCache) return coinMetadataCache[coinType];
+        if (isSuiCoinType(coinType) || coinType === CITY_TYPE) return 9;
         const knownDecimals = knownCoinDecimals(coinType);
+        if (Number.isInteger(knownDecimals)) return knownDecimals;
         try {
             const meta = await rpc('suix_getCoinMetadata', [coinType]);
             const rawMetadataDecimals = meta?.decimals;
             const metadataDecimals = rawMetadataDecimals === null || rawMetadataDecimals === undefined || rawMetadataDecimals === ''
                 ? Number.NaN
                 : Number(rawMetadataDecimals);
-            const dec = Number.isInteger(metadataDecimals) && metadataDecimals >= 0
+            const dec = Number.isInteger(metadataDecimals) && metadataDecimals >= 0 && metadataDecimals <= 255
                 ? metadataDecimals
-                : (knownDecimals ?? 9);
+                : 9;
             coinMetadataCache[coinType] = dec;
             return dec;
         } catch (_) {
-            const dec = knownDecimals ?? 9;
-            coinMetadataCache[coinType] = dec;
-            return dec;
+            // A temporary provider outage should not pin a guessed precision for the whole visit.
+            return 9;
         }
+    }
+
+    async function hydrateCoinDecimals(coinTypes, signal) {
+        const pending = [...new Set(coinTypes)];
+        // Bound outstanding metadata calls on wallets containing many token types.
+        async function next() {
+            while (pending.length && !signal.aborted) await fetchCoinDecimals(pending.pop());
+        }
+        await Promise.all(Array.from({ length: Math.min(8, pending.length) }, next));
     }
 
     function coinDecimals(coinType) {
@@ -1446,20 +1462,6 @@
         if (isSuiCoinType(coinType)) return 'SUI';
         if (coinType === CITY_TYPE) return 'CITY';
         return (coinType.split('::').pop() || coinType).slice(0, 10);
-    }
-
-    async function fetchSuiPriceUsd() {
-        try {
-            const pr = await fetch(
-                'https://api.coingecko.com/api/v3/simple/price?ids=sui&vs_currencies=usd',
-                { signal: AbortSignal.timeout(PRICE_FETCH_TIMEOUT_MS) }
-            );
-            const pj = await pr.json();
-            latestSuiPriceUsd = (typeof pj?.sui?.usd === 'number') ? pj.sui.usd : null;
-        } catch (_) {
-            latestSuiPriceUsd = null;
-        }
-        return latestSuiPriceUsd;
     }
 
     async function fetchTokenPrices(coinTypes) {
@@ -1481,10 +1483,10 @@
                 const tokenPairs = data?.pairs || [];
                 tokenPairs.forEach(p => {
                     const tokenAddr = p.baseToken?.address;
-                    if (!tokenAddr) return;
+                    if (!tokenAddr || p.chainId !== 'sui' || !batch.includes(tokenAddr)) return;
                     const price = parseFloat(p.priceUsd);
                     const liquidity = parseFloat(p.liquidity?.usd || 0);
-                    if (isNaN(price)) return;
+                    if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(liquidity)) return;
                     const existing = prices[tokenAddr];
                     if (!existing || liquidity > existing.liquidity) {
                         prices[tokenAddr] = { price, liquidity };
@@ -1500,21 +1502,19 @@
         return finalPrices;
     }
 
-    function holdingUsdValue(balance, suiPrice) {
-        if (!balance?.coinType || balance?.totalBalance === undefined || balance?.totalBalance === null || typeof suiPrice !== 'number') return null;
-        const coinType = balance.coinType;
-        // We currently fetch market data only for SUI, so returning null for other
-        // tokens intentionally triggers the token-count fallback in shouldTrackHolding.
-        if (!isSuiCoinType(coinType)) return null;
-        const amount = balanceAmountNumber(balance.totalBalance, coinDecimals(coinType));
-        return Number.isFinite(amount) ? amount * suiPrice : null;
-    }
-
-    function shouldTrackHolding(balance, suiPrice = latestSuiPriceUsd) {
-        const dec = coinDecimals(balance?.coinType || '');
-        const usdValue = holdingUsdValue(balance, suiPrice);
-        if (usdValue !== null) return usdValue >= MIN_HOLDING_VALUE_USD;
-        return hasMinimumTokenCount(balance?.totalBalance, dec);
+    function trackedHoldings(balances, suiPrice, tokenPrices) {
+        return balances.map(balance => {
+            const { coinType, totalBalance } = balance;
+            const decimals = coinDecimals(coinType);
+            const amount = balanceAmountNumber(totalBalance, decimals);
+            const sui = isSuiCoinType(coinType);
+            const price = sui ? suiPrice : tokenPrices[coinType];
+            const usd = Number.isFinite(price) && price > 0 ? amount * price : null;
+            return { balance, decimals, amount, usd, sui };
+        }).filter(({ balance, decimals, usd }) => usd === null
+            ? hasMinimumTokenCount(balance.totalBalance, decimals)
+            : usd >= MIN_HOLDING_VALUE_USD
+        ).sort((a, b) => (b.usd ?? 0) - (a.usd ?? 0) || b.sui - a.sui || b.amount - a.amount);
     }
 
     async function fetchStakedCity(address) {
@@ -1598,87 +1598,62 @@
     // =========================================================
     // PORTFOLIO DATA LOADING
     // =========================================================
-    async function loadPortfolioData(address) {
+    async function loadPortfolioData(address, signal) {
         show('balances-spinner');
         document.getElementById('token-list').innerHTML = '<p class="text-xs text-gray-600">Loading…</p>';
 
         try {
             const [balances, allObjects, lpPositionsWrapper, stakedCity, stakedSui, suiPriceUsd] = await Promise.all([
-                rpc('suix_getAllBalances', [address]).catch(() => []),
+                rpc('suix_getAllBalances', [address]),
                 rpc('suix_getOwnedObjects', [address, null, null, MAX_OBJECTS_TO_FETCH]).catch(() => null),
                 fetchLpPositions(address),
                 fetchStakedCity(address),
                 fetchStakedSui(address),
-                fetchSuiPriceUsd(),
+                fetchMarketPulse().then(sui => Number(sui?.usd)),
             ]);
 
-            portfolioData = { address, balances: balances || [], allObjects, lpPositionsWrapper, stakedCity, stakedSui };
+            signal.throwIfAborted();
+            if (!Array.isArray(balances)) throw new Error('Wallet balances unavailable. Please try again.');
 
             // Pre-fetch coin metadata (decimals) and token prices
-            const coinTypes = (balances || []).map(b => b.coinType).filter(Boolean);
+            const coinTypes = balances.map(b => b.coinType).filter(Boolean);
             const [, tokenPrices] = await Promise.all([
-                Promise.all(coinTypes.map(ct => fetchCoinDecimals(ct))),
+                hydrateCoinDecimals(coinTypes, signal),
                 fetchTokenPrices(coinTypes)
             ]);
 
-            portfolioData = { address, balances: balances || [], allObjects, lpPositionsWrapper, stakedCity, stakedSui, tokenPrices };
-
-            renderTokenList(balances || [], suiPriceUsd, tokenPrices);
+            signal.throwIfAborted();
+            const holdings = trackedHoldings(balances, suiPriceUsd, tokenPrices);
+            renderTokenList(holdings);
             renderStakedPositions(stakedSui, stakedCity);
-            await renderLpPositions(balances || [], lpPositionsWrapper);
+            await renderLpPositions(balances, lpPositionsWrapper, signal);
+            signal.throwIfAborted();
+            portfolioData = { address, balances, allObjects, lpPositionsWrapper, stakedCity, stakedSui, holdings };
 
-            // Fetch user transaction feed asynchronously (non-blocking)
-            loadUserActivity(address);
+            loadUserActivity(portfolioData);
+            return portfolioData;
         } catch (err) {
-            document.getElementById('token-list').innerHTML =
-                `<p class="text-xs text-red-400">Failed to load: ${err?.message || err}</p>`;
+            if (!signal.aborted) document.getElementById('token-list').textContent = 'Unable to load balances. Please retry.';
+            throw err;
         } finally {
-            hide('balances-spinner');
-            refreshAnalyzeBtn();
-            updateAccessState();
+            if (!signal.aborted) {
+                hide('balances-spinner');
+                refreshAnalyzeBtn();
+            }
         }
     }
 
-    function renderTokenList(balances, suiPrice = latestSuiPriceUsd, tokenPrices = {}) {
+    function renderTokenList(holdings) {
         const el = document.getElementById('token-list');
-        const filtered = (balances || []).filter(b => shouldTrackHolding(b, suiPrice));
-        if (!filtered.length) {
+        if (!holdings.length) {
             el.innerHTML = '<p class="text-xs text-gray-500">No token balances found.</p>';
             return;
         }
-        const sorted = [...filtered].sort((a, b) => {
-            const aDec = coinDecimals(a.coinType);
-            const bDec = coinDecimals(b.coinType);
-            const aAmt = balanceAmountNumber(a.totalBalance, aDec);
-            const bAmt = balanceAmountNumber(b.totalBalance, bDec);
-
-            const aPrice = tokenPrices[a.coinType] || (isSuiCoinType(a.coinType) ? suiPrice : 0);
-            const bPrice = tokenPrices[b.coinType] || (isSuiCoinType(b.coinType) ? suiPrice : 0);
-
-            const aVal = aAmt * aPrice;
-            const bVal = bAmt * bPrice;
-
-            if (Math.abs(aVal - bVal) > 0.000001) {
-                return bVal - aVal; // Sort by USD value descending
-            }
-            
-            // Fallback to SUI first, then count descending
-            const aIsSui = isSuiCoinType(a.coinType);
-            const bIsSui = isSuiCoinType(b.coinType);
-            if (aIsSui && !bIsSui) return -1;
-            if (bIsSui && !aIsSui) return 1;
-            return bAmt - aAmt;
-        });
-        el.innerHTML = sorted.map(b => {
-            const sym = coinSymbol(b.coinType);
-            const dec = coinDecimals(b.coinType);
-            const amt = fmtBalance(b.totalBalance, dec);
-            const isCity = b.coinType === CITY_TYPE;
-
-            const price = tokenPrices[b.coinType] || (isSuiCoinType(b.coinType) ? suiPrice : 0);
-            const valUsd = price * balanceAmountNumber(b.totalBalance, dec);
-            const valUsdText = valUsd > 0.01 ? fmtUsd(valUsd) : (valUsd > 0 ? '<$0.01' : '—');
-
+        el.innerHTML = holdings.map(({ balance, decimals, usd }) => {
+            const sym = coinSymbol(balance.coinType);
+            const amt = fmtBalance(balance.totalBalance, decimals);
+            const isCity = balance.coinType === CITY_TYPE;
+            const valUsdText = fmtUsd(usd);
             return `
                 <div class="flex justify-between items-center text-xs py-1.5 border-b border-gray-800/60 last:border-0">
                     <div class="flex flex-col">
@@ -1690,7 +1665,8 @@
         }).join('');
     }
 
-    async function loadUserActivity(address) {
+    async function loadUserActivity(snapshot) {
+        const { address } = snapshot;
         const panel = document.getElementById('user-activity-panel');
         const feedEl = document.getElementById('user-activity-feed');
         const spinner = document.getElementById('user-activity-spinner');
@@ -1714,6 +1690,7 @@
                 5,
                 true
             ]);
+            if (snapshot !== portfolioData) return;
             const blocks = resp?.data || [];
             const userTxs = blocks.map(b => ({
                 whaleName: 'You',
@@ -1759,10 +1736,11 @@
                 `;
             }).join('');
         } catch (err) {
+            if (snapshot !== portfolioData) return;
             console.error('Failed to load user activity:', err);
             feedEl.innerHTML = '<p class="text-xs text-red-400 py-4 text-center">Failed to load activity</p>';
         } finally {
-            if (spinner) spinner.classList.add('hidden');
+            if (snapshot === portfolioData && spinner) spinner.classList.add('hidden');
         }
     }
 
@@ -1885,7 +1863,7 @@
         return fieldsById;
     }
 
-    async function renderLpPositions(balances, lpPositionsWrapper) {
+    async function renderLpPositions(balances, lpPositionsWrapper, signal) {
         const panel = document.getElementById('lp-panel');
         const summaryEl = document.getElementById('lp-summary');
         if (!panel || !summaryEl) return;
@@ -1931,7 +1909,8 @@
                     normalizeEmbeddedCoinType(fields.coin_type_b?.fields?.name || fields.coin_type_b || ''),
                 ].filter(Boolean);
             }))];
-            await Promise.all(lpCoinTypes.map(fetchCoinDecimals));
+            await hydrateCoinDecimals(lpCoinTypes, signal);
+            if (signal.aborted) return;
 
             const lpList = [];
 
@@ -2092,6 +2071,7 @@
             }).join('');
 
         } catch (e) {
+            if (signal.aborted) return;
             console.error('Error rendering LP positions:', e);
             panel.classList.add('hidden');
         }
@@ -2150,69 +2130,41 @@
     document.getElementById('error-retry-btn').addEventListener('click', runAnalysis);
 
     async function runAnalysis() {
-        if (!connectedAddress) return;
-        if (!checkCityAccess()) {
+        if (!connectedAddress || analyzing) return;
+        if (portfolioData && !checkCityAccess()) {
             updateAccessState();
             return;
         }
-        if (!isAiConfigured) {
-            showError('The AI service proxy is not configured. Please contact the administrator.');
-            return;
-        }
-
+        const { signal } = walletController;
+        analyzing = true;
         hide('ai-idle');
         hide('ai-results');
         hide('ai-error');
         show('ai-thinking');
 
         try {
-            // 1. Refresh on-chain data
-            setThinkingStatus('Fetching on-chain data…');
-            const [balances, allObjects, lpPositionsWrapper, stakedCity, stakedSui] = await Promise.all([
-                rpc('suix_getAllBalances', [connectedAddress]).catch(() => []),
-                rpc('suix_getOwnedObjects', [connectedAddress, null, null, MAX_OBJECTS_TO_FETCH]).catch(() => null),
-                fetchLpPositions(connectedAddress),
-                fetchStakedCity(connectedAddress),
-                fetchStakedSui(connectedAddress),
-            ]);
-
-            const freshData = { address: connectedAddress, balances: balances || [], allObjects, lpPositionsWrapper, stakedCity, stakedSui };
-
-            // Fetch coin metadata (decimals) and token prices
-            const coinTypes = (freshData.balances).map(b => b.coinType).filter(Boolean);
-            const [, tokenPrices] = await Promise.all([
-                Promise.all(coinTypes.map(ct => fetchCoinDecimals(ct))),
-                fetchTokenPrices(coinTypes)
-            ]);
-
-            // Update sidebar with latest data
-            setThinkingStatus('Fetching market data…');
-            const suiPriceUsd = await fetchSuiPriceUsd();
-
-            freshData.tokenPrices = tokenPrices;
-            renderTokenList(freshData.balances, suiPriceUsd, tokenPrices);
-            renderStakedPositions(freshData.stakedSui, freshData.stakedCity);
-            await renderLpPositions(freshData.balances, freshData.lpPositionsWrapper);
-            portfolioData = freshData;
-
-            // Fetch user transaction feed asynchronously (non-blocking)
-            loadUserActivity(connectedAddress);
-
-            // 3. Call OpenAI
+            setThinkingStatus('Fetching on-chain and market data…');
+            const freshData = await loadPortfolioData(connectedAddress, signal);
+            signal.throwIfAborted();
+            if (!checkCityAccess()) {
+                hide('ai-thinking');
+                updateAccessState();
+                return;
+            }
+            if (!isAiConfigured) throw new Error('The AI service proxy is not configured. Please contact the administrator.');
             setThinkingStatus('Generating AI analysis…');
-            const result = await callOpenAI(freshData, suiPriceUsd);
-
-            // 4. Render
-            hide('ai-thinking');
-            show('ai-results');
+            const result = await callOpenAI(freshData, signal);
+            signal.throwIfAborted();
+            document.getElementById('ai-analysis-content').innerHTML = mdToHtml(result.portfolio || '');
+            document.getElementById('ai-yield-content').innerHTML = mdToHtml(result.yield || '');
             document.getElementById('analysis-timestamp').textContent =
                 new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            document.getElementById('ai-analysis-content').innerHTML = mdToHtml(result.portfolio || '');
-            document.getElementById('ai-yield-content').innerHTML    = mdToHtml(result.yield || '');
-
-        } catch (err) {
             hide('ai-thinking');
-            showError(err?.message || String(err));
+            show('ai-results');
+        } catch (err) {
+            if (!signal.aborted) showError(err?.message || String(err));
+        } finally {
+            if (!signal.aborted) analyzing = false;
         }
     }
 
@@ -2223,8 +2175,8 @@
     // =========================================================
     // OPENAI API CALL
     // =========================================================
-    async function callOpenAI(data, suiPrice) {
-        const summary = buildPortfolioSummary(data, suiPrice);
+    async function callOpenAI(data, signal) {
+        const summary = buildPortfolioSummary(data);
 
         const systemPrompt =
 `You are Alpha City's AI Portfolio Analyst — an expert in the SUI blockchain ecosystem, DeFi strategies, and crypto portfolio management.
@@ -2252,8 +2204,9 @@ Return ONLY a valid JSON object with two string keys:
   "yield": "<markdown: 4-6 specific yield strategies tailored to these holdings — include protocol, strategy, estimated APY, risk level (Low/Medium/High), and one action item each. Always mention Alpha City $CITY staking if they hold SUI or CITY. Include native SUI staking as a baseline.>"
 }`;
 
-        const resp = await fetch(OPENAI_PROXY_URL, {
+        const resp = await fetchWithTimeout(OPENAI_PROXY_URL, {
             method: 'POST',
+            signal,
             headers: {
                 'Content-Type': 'application/json',
             },
@@ -2267,11 +2220,11 @@ Return ONLY a valid JSON object with two string keys:
                 max_tokens: MAX_AI_RESPONSE_TOKENS,
                 response_format: { type: 'json_object' },
             }),
-        });
+        }, 55_000);
 
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({}));
-            const msg = err?.error?.message || `OpenAI HTTP ${resp.status}`;
+            const msg = err?.error?.message || (typeof err?.error === 'string' ? err.error : `Analysis unavailable (HTTP ${resp.status})`);
             if (resp.status === 401) throw new Error('AI service authentication error. Please try again later.');
             if (resp.status === 429) throw new Error('OpenAI rate limit reached. Please wait a moment and try again.');
             throw new Error(msg);
@@ -2288,50 +2241,20 @@ Return ONLY a valid JSON object with two string keys:
         }
     }
 
-    function buildPortfolioSummary(data, suiPrice) {
-        const lines = [`Wallet address: ${data.address}`];
-        const tokenPrices = data.tokenPrices || {};
-
-        if (data.balances?.length) {
-            lines.push('\nTOKEN BALANCES:');
-            const sorted = [...data.balances]
-                .filter(b => shouldTrackHolding(b, suiPrice))
-                .sort((a, b) => {
-                    const aDec = coinDecimals(a.coinType);
-                    const bDec = coinDecimals(b.coinType);
-                    const aAmt = balanceAmountNumber(a.totalBalance, aDec);
-                    const bAmt = balanceAmountNumber(b.totalBalance, bDec);
-
-                    const aPrice = tokenPrices[a.coinType] || (isSuiCoinType(a.coinType) ? suiPrice : 0);
-                    const bPrice = tokenPrices[b.coinType] || (isSuiCoinType(b.coinType) ? suiPrice : 0);
-
-                    const aVal = aAmt * aPrice;
-                    const bVal = bAmt * bPrice;
-
-                    if (Math.abs(aVal - bVal) > 0.000001) {
-                        return bVal - aVal;
-                    }
-                    const aIsSui = isSuiCoinType(a.coinType);
-                    const bIsSui = isSuiCoinType(b.coinType);
-                    if (aIsSui && !bIsSui) return -1;
-                    if (bIsSui && !aIsSui) return 1;
-                    return bAmt - aAmt;
-                });
-            sorted.forEach(b => {
+    function buildPortfolioSummary(data) {
+        const lines = [];
+        if (data.holdings.length) {
+            lines.push('TOKEN BALANCES:');
+            data.holdings.forEach(({ balance: b, decimals, usd }) => {
                 const sym = coinSymbol(b.coinType);
-                const dec = coinDecimals(b.coinType);
-                const amt = fmtBalance(b.totalBalance, dec);
-                
-                const price = tokenPrices[b.coinType] || (isSuiCoinType(b.coinType) ? suiPrice : 0);
-                const valUsd = price * balanceAmountNumber(b.totalBalance, dec);
-                const valUsdText = valUsd > 0.01 ? ` ($${valUsd.toFixed(2)})` : '';
-                
+                const amt = fmtBalance(b.totalBalance, decimals);
+                const valUsdText = usd > 0.01 ? ` ($${usd.toFixed(2)})` : '';
                 let line = `- ${sym}: ${amt}${valUsdText}`;
                 if (b.coinType === CITY_TYPE) line += ' (Alpha City $CITY token)';
                 lines.push(line);
             });
         } else {
-            lines.push('\nTOKEN BALANCES: None detected');
+            lines.push('TOKEN BALANCES: None detected');
         }
 
         const totalObjs = data.allObjects?.data?.length || 0;
@@ -2543,10 +2466,17 @@ Return ONLY a valid JSON object with two string keys:
         if (volEl) volEl.textContent = fmtUsd(volume);
         if (mcapEl) mcapEl.textContent = fmtUsd(marketCap);
         if (updEl) updEl.textContent = `${source} ${new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-        if (Number.isFinite(price)) latestSuiPriceUsd = price;
     }
 
-    async function fetchMarketPulse({ force = false } = {}) {
+    let marketPulseInFlight = null;
+    function fetchMarketPulse(options) {
+        if (!marketPulseInFlight) {
+            marketPulseInFlight = loadMarketPulse(options).finally(() => { marketPulseInFlight = null; });
+        }
+        return marketPulseInFlight;
+    }
+
+    async function loadMarketPulse({ force = false } = {}) {
         const cached = readSessionCache(MARKET_PULSE_CACHE_STORAGE);
         if (cached?.sui && Number.isFinite(Number(cached.ts))) {
             applyMarketPulse(cached.sui, cached.ts, 'Cached');
@@ -2571,7 +2501,8 @@ Return ONLY a valid JSON object with two string keys:
                 const updEl = document.getElementById('pulse-updated');
                 if (updEl) updEl.textContent = navigator.onLine ? 'Market data unavailable' : 'Offline';
             }
-            return cached?.sui || null;
+            // The widget labels stale data, but portfolio calculations require fresh prices.
+            return null;
         }
     }
 
@@ -2630,7 +2561,7 @@ Return ONLY a valid JSON object with two string keys:
         const attention = Number(t.market_cap) > 0 ? (Number(t.total_volume || 0) / Number(t.market_cap)) * 100 : null;
         const imageUrl = safeExternalUrl(t.image);
         const imgTag = imageUrl
-            ? `<img src="${escHtml(imageUrl)}" alt="" class="w-5 h-5 rounded-full flex-shrink-0" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
+            ? `<img src="${escHtml(imageUrl)}" alt="" class="w-5 h-5 rounded-full flex-shrink-0" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
             : '';
         return `
             <div class="token-row">
@@ -3761,25 +3692,20 @@ Return ONLY a valid JSON object with two string keys:
     // TRADINGVIEW CHART INTEGRATION
     // =========================================================
     function initTradingView() {
-        const tvScript = document.createElement('script');
-        tvScript.src = 'https://s3.tradingview.com/tv.js';
-        tvScript.type = 'text/javascript';
-        tvScript.onload = () => {
-            new TradingView.widget({
-                "autosize": true,
-                "symbol": "BINANCE:SUIUSDT",
-                "interval": "60",
-                "timezone": "Etc/UTC",
-                "theme": "dark",
-                "style": "1",
-                "locale": "en",
-                "enable_publishing": false,
-                "hide_side_toolbar": false,
-                "allow_symbol_change": true,
-                "container_id": "tradingview-chart-container"
-            });
+        // Keep the chart on its own origin, separate from the wallet and dashboard.
+        const chart = document.createElement('iframe');
+        chart.title = 'TradingView SUI / USDT hourly chart';
+        chart.className = 'w-full h-full';
+        chart.referrerPolicy = 'no-referrer';
+        chart.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
+        const options = {
+            autosize: true, symbol: 'BINANCE:SUIUSDT', interval: '60', timezone: 'Etc/UTC',
+            theme: 'dark', style: '1', locale: 'en', enable_publishing: false,
+            hide_side_toolbar: false, allow_symbol_change: true,
         };
-        document.head.appendChild(tvScript);
+        chart.src = 'https://www.tradingview-widget.com/embed-widget/advanced-chart/?locale=en#'
+            + encodeURIComponent(JSON.stringify(options));
+        document.getElementById('tradingview-chart-container').replaceChildren(chart);
     }
 
     // =========================================================
@@ -4730,7 +4656,10 @@ Return ONLY a valid JSON object with two string keys:
         analyzeInitialized = true;
 
         // 1. Eager critical initialization after deferred dependencies are ready.
-        walletConnector = window.AlphaCityWalletConnector.create({
+        document.getElementById('ecosystem-content').addEventListener('error', event => {
+            if (event.target.tagName === 'IMG') event.target.hidden = true;
+        }, true);
+        window.AlphaCityWalletConnector.create({
             button: connectBtn,
             onChange: handleSharedWalletChange,
         });

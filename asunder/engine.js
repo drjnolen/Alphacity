@@ -341,6 +341,25 @@
     strong:e=>e.hp+e.shield, fast:e=>e.speed
   };
 
+  // Validate saved data before using it to index wave, unit or upgrade tables.
+  // Older saves can omit sector, raid state and the legacy Foundry wave marker.
+  function validSave(s,sector,slotCount) {
+    if(!s||s.sector!=null&&s.sector!==sector||!['normal','hard'].includes(s.difficulty))return false;
+    if(!['build','draft','combat','defeat','victory'].includes(s.phase))return false;
+    if(!Number.isInteger(s.wave)||s.wave<1||s.wave>waves.length)return false;
+    if(s.legacyWave&&(!Number.isInteger(s.legacyWave)||s.legacyWave<1||s.legacyWave>waves.length))return false;
+    if(![s.credits,s.kills,s.lives,s.elapsed,s.time,s.spawned].every(Number.isFinite))return false;
+    if(!Array.isArray(s.towers)||s.towers.length>slotCount||!s.towers.every(t=>
+      t&&Object.hasOwn(towers,t.type)&&Number.isInteger(t.slot)&&t.slot>=0&&t.slot<slotCount&&
+      Object.hasOwn(score,t.target)&&[1,2,3].includes(t.level)&&(t.level===1||[0,1].includes(t.branch))&&
+      [t.kills,t.spent,t.x,t.y].every(Number.isFinite)))return false;
+    if(s.charge&&(!s.towers.some(t=>t.slot===s.charge.slot)||!Number.isFinite(s.charge.ticks)))return false;
+    if(!Array.isArray(s.enemies)||!s.enemies.every(e=>e&&Object.hasOwn(enemies,e.type)))return false;
+    if(s.backup&&!Object.hasOwn(enemies,s.backup))return false;
+    return [s.doctrines,s.choices].every(list=>Array.isArray(list)&&list.every(id=>Object.hasOwn(doctrines,id)))&&
+      (s.phase!=='draft'||s.choices.length>0);
+  }
+
   class Game {
     constructor(path,slots,emit,difficulty='normal',saved=null,sector='city') {
       this.emit=emit||(()=>{});
@@ -870,5 +889,5 @@
       this.emit({kind:'waveclear',wave,reward,interest});
     }
   }
-  root.Defense={Game,starsFor,towers,enemies,waves,doctrines,regions};
+  root.Defense={Game,starsFor,towers,enemies,waves,doctrines,regions,validSave};
 })(typeof window==='undefined'?globalThis:window);

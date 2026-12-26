@@ -456,6 +456,7 @@
     function openPhaseDialog(index = -1) {
         state.editingPhase = index;
         state.allowlistEpoch = (state.allowlistEpoch || 0) + 1;
+        byId('phase-allowlist').disabled = false;
         const phase = index >= 0 ? state.phases[index] : {
             name: 'Public mint', priceSui: '1',
             startTime: localDateTime(Date.now() + 24 * 60 * 60 * 1000), endTime: '', walletLimit: 5,
@@ -485,6 +486,7 @@
 
     function savePhase(event) {
         event.preventDefault();
+        if (byId('phase-allowlist').disabled) { showToast('Wait for the allowlist to finish loading.', 'error'); return; }
         const errors = [];
         const name = value('phase-name');
         const priceSui = value('phase-price');
@@ -697,13 +699,20 @@
         byId('phase-allowlist-only').addEventListener('change', (event) => byId('allowlist-fields').classList.toggle('hidden', !event.target.checked));
         byId('phase-allowlist-file').addEventListener('change', async (event) => {
             const file = event.target.files?.[0];
-            const epoch = state.allowlistEpoch;
+            const epoch = ++state.allowlistEpoch;
+            byId('phase-allowlist').disabled = true;
             try {
                 if (file?.size > 10 * 1024 * 1024) throw new Error('Allowlist must be 10 MB or smaller.');
                 const text = file ? await file.text() : '';
                 if (state.allowlistEpoch === epoch && byId('phase-dialog').open) byId('phase-allowlist').value = text;
-            } catch (error) { showToast(error.message, 'error'); }
-            event.target.value = '';
+            } catch (error) {
+                if (epoch === state.allowlistEpoch) showToast(error.message, 'error');
+            } finally {
+                if (epoch === state.allowlistEpoch) {
+                    byId('phase-allowlist').disabled = false;
+                    event.target.value = '';
+                }
+            }
         });
         byId('phase-list').addEventListener('click', (event) => {
             const button = event.target.closest('[data-phase-action]');
@@ -756,18 +765,9 @@
             const bytes = files.reduce((sum, file) => sum + file.size, 0);
             byId('media-file-label').textContent = `Checking ${files.length} files…`;
             renderAll();
-            // Bound concurrent disk reads even for collections with thousands of files.
-            let next = 0;
-            await Promise.all(Array.from({ length: Math.min(8, files.length) }, async () => {
-                while (next < files.length && state.mediaReadEpoch === epoch) {
-                    const file = files[next++];
-                    try {
-                        const signature = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-                        if (state.mediaReadEpoch === epoch) state.mediaSignatures.set(file, signature);
-                    } catch (error) { console.warn(`[launchpad] Could not read ${file.name}:`, error); }
-                }
-            }));
+            const signatures = await core.readMediaSignatures(files, () => state.mediaReadEpoch === epoch);
             if (state.mediaReadEpoch !== epoch) return;
+            state.mediaSignatures = signatures;
             state.mediaReading = false;
             byId('media-file-label').textContent = `${files.length} files · ${(bytes / 1024 / 1024).toFixed(1)} MB`;
             validateItems();

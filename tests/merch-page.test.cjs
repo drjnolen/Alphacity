@@ -43,7 +43,7 @@ test('preview catalog is complete and becomes shoppable through configuration', 
         ['accessories', 'apparel', 'home'],
     );
     assert.ok(catalog.products.every((product) => product.id && product.name && product.mock));
-    assert.match(source, /product\.url \? 'a' : 'span'/);
+    assert.match(source, /productUrl \? 'a' : 'span'/);
     assert.match(source, /setupShopLinks/);
 });
 

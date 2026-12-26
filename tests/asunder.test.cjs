@@ -158,4 +158,19 @@ for(const [mode,seconds] of [['normal',3],['hard',2]]){
   assert.equal(g.charge,null);
   assert.equal(g.lost,0);
 }
+{
+  const g=encounter('hard');
+  g.update(tick);
+  const saved=g.save();
+  const valid=value=>Defense.validSave(value,'tangle',MAPS.tangle.slots.length);
+  assert.ok(valid(saved));
+  const legacy={...saved};
+  delete legacy.sector;
+  delete legacy.charge;
+  assert.ok(valid(legacy));
+  for(const invalid of [null,{}, {...saved,sector:'city'}, {...saved,wave:999}, {...saved,towers:[null]},
+    {...saved,enemies:[{type:'unknown'}]}, {...saved,charge:{slot:500,ticks:3}}, {...saved,choices:['unknown']}]) {
+    assert.equal(valid(invalid),false);
+  }
+}
 console.log('Passed artillery cooldown, EMP, charge timing, saves, deflection and reactivation tests.');

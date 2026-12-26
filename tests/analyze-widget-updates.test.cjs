@@ -44,14 +44,15 @@ test('compact token widget opens on Watchlist', () => {
 test('Liquidity Pools hydrate Turbos positions across gRPC object shapes', () => {
     assert.match(analyzeHtml, /src="\/shared\/lp-tools\.js"/);
     assert.match(analyzeHtml, /async function fetchLpPositions\(address\)/);
-    assert.equal((analyzeHtml.match(/fetchLpPositions\(/g) || []).length, 3);
+    assert.match(analyzeHtml, /async function loadPortfolioData[\s\S]*fetchLpPositions\(address\)/);
+    assert.match(analyzeHtml, /async function runAnalysis[\s\S]*await loadPortfolioData\(connectedAddress, signal\)/);
     assert.match(analyzeHtml, /function objectIdKey\(value\)/);
     assert.match(analyzeHtml, /if \(returnedKey\) fieldsById\[returnedKey\] = fields/);
     assert.match(analyzeHtml, /else if \(requestedKey\) fieldsById\[requestedKey\] = fields/);
     assert.match(lpTools, /current_sqrt_price \|\| poolFields\?\.sqrt_price/);
     assert.match(analyzeHtml, /posFields\.liquidity !== undefined/);
     assert.match(analyzeHtml, /'Position detected'/);
-    assert.match(analyzeHtml, /await Promise\.all\(lpCoinTypes\.map\(fetchCoinDecimals\)\)/);
+    assert.match(analyzeHtml, /await hydrateCoinDecimals\(lpCoinTypes, signal\)/);
     assert.match(analyzeHtml, /Open LP position ↗/);
 
     const helperSource = analyzeHtml.slice(

@@ -123,6 +123,26 @@ test('district assignment and mission progress are deterministic', () => {
     assert.deepEqual(progress, { firstSignal: 1, marketScout: 3, suiSpecialist: 2, credits: 90 });
 });
 
+test('expired markets and sub-cent stakes cannot produce new paper positions', () => {
+    const market = Arcade.makeDemoMarkets()[0];
+    assert.throws(() => Arcade.createPaperPosition(market, 'UP', 20, null, market.expiry), /closed/);
+    assert.throws(() => Arcade.createPaperPosition(market, 'UP', 0.001, null), /two decimal/);
+    assert.equal(Arcade.createPaperPosition(market, 'UP', 0.01, null).stake, 0.01);
+    assert.equal(Arcade.formatCountdown(market.expiry, market.expiry), 'Closed');
+});
+
+test('the paper ledger retains the newest 100 entries and leaves earlier state untouched if saving fails', () => {
+    const earlier = Array.from({ length: 100 }, (_, id) => ({ id }));
+    const next = [...earlier, { id: 100 }];
+    let stored;
+    const committed = Arcade.savePositions({ setItem: (_, value) => { stored = JSON.parse(value); } }, null, next);
+    assert.deepEqual(stored, committed);
+    assert.equal(stored.length, 100);
+    assert.equal(stored.at(-1).id, 100);
+    assert.throws(() => Arcade.savePositions({ setItem() { throw Error('blocked'); } }, null, next), /blocked/);
+    assert.equal(earlier.at(-1).id, 99);
+});
+
 test('market filters and share copy preserve the selected market context', () => {
     const now = 1_800_000_000_000;
     const markets = Arcade.makeDemoMarkets(now);

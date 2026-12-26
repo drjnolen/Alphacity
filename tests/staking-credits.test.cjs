@@ -106,17 +106,17 @@ test('paginates the global UserStake object query without per-wallet RPC fan-out
 test('staking and airdrop surfaces use the shared object-state accounting path', () => {
     const stakingHtml = fs.readFileSync(path.join(root, 'staking', 'index.html'), 'utf8');
     const stakingApp = fs.readFileSync(path.join(root, 'staking', 'app.js'), 'utf8');
-    const airdropHtml = fs.readFileSync(path.join(root, 'airdrop', 'index.html'), 'utf8');
+    const airdropApp = fs.readFileSync(path.join(root, 'airdrop', 'app.js'), 'utf8');
     const bridgeSource = fs.readFileSync(path.join(root, 'staking', 'credits-data-bridge.js'), 'utf8');
 
     assert.match(stakingHtml, /src="\/shared\/staking-credits\.js"/);
     assert.ok(stakingHtml.indexOf('/shared/staking-credits.js') < stakingHtml.indexOf('/staking/app.js'));
     assert.match(stakingApp, /AlphaCityStakingCredits\.loadSnapshot/);
     assert.match(bridgeSource, /AlphaCityStakingCredits\.loadSnapshot/);
-    assert.match(airdropHtml, /snapshot\.claimedLeaderboard/);
-    assert.match(airdropHtml, /snapshot\.totalLeaderboard/);
-    assert.match(airdropHtml, /snapshot\.stakers\.map/);
-    assert.doesNotMatch(airdropHtml, /queryAllEvents\(/);
+    assert.match(airdropApp, /snapshot\.claimedLeaderboard/);
+    assert.match(airdropApp, /snapshot\.totalLeaderboard/);
+    assert.match(airdropApp, /snapshot\.stakers\.map/);
+    assert.doesNotMatch(airdropApp, /queryAllEvents\(/);
 });
 
 test('staking compatibility bridge paginates synthetic state events and forwards unrelated RPC calls', async () => {

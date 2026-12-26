@@ -11,6 +11,21 @@ const source = fs.readFileSync(path.join(root, 'mint', 'app-source.js'), 'utf8')
 const bundle = fs.readFileSync(path.join(root, 'mint', 'app.js'), 'utf8');
 const citizens = JSON.parse(fs.readFileSync(path.join(root, 'launchpad', 'collections', 'citizens', 'collection.json'), 'utf8'));
 
+test('faction preview keeps the seven Citizen mints locked even when a wallet connects', () => {
+    const preview = fs.readFileSync(path.join(root, 'mint2', 'index.html'), 'utf8');
+    const app = fs.readFileSync(path.join(root, 'mint2', 'app.js'), 'utf8');
+    const factions = [...app.matchAll(/id: '([a-z]+)', name: '[^']+', side: '(underground|overcity)'/g)];
+    assert.deepEqual(factions.map(([, id]) => id).sort(), [
+        'chainbreaker', 'coinbroker', 'glitchborn', 'neuralife', 'nodewalker', 'overlord', 'singularity',
+    ]);
+    for (const [, id] of factions) {
+        assert.ok(fs.existsSync(path.join(root, 'mint2', 'assets', id + '.webp')), 'missing portrait for ' + id);
+    }
+    assert.match(preview, /<button class="mint" disabled>/);
+    assert.match(app, /AlphaCityWalletConnector\.create/);
+    assert.doesNotMatch(app, /signAndExecute|signTransaction|signPersonalMessage|new Transaction\b/);
+});
+
 test('mint route uses the managed-drop UI and shared wallet infrastructure', () => {
     assert.match(page, /id="phase-list"/);
     assert.match(page, /id="gallery-grid"/);
