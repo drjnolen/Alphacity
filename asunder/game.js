@@ -224,6 +224,13 @@ function sync(){
     if(game.phase==='draft')draft();else end();
   }
   music();
+  // Reserve space for the boss HUD from the start of the wave. Moving
+  // the board mid-combat would move tower defense targets under a finger.
+  const board=$('#game'),final=!!wave().boss;
+  if(board.classList.contains('finalWave')!==final){
+    board.classList.toggle('finalWave',final);
+    if(vertical)resize();
+  }
   const boss=game.enemies.find(e=>e.type==='boss');
   $('#boss').hidden=!boss;
   if(boss){
@@ -292,9 +299,10 @@ function site(i){
 }
 function inspect(){
   const u=game.at(slot),s=game.stats(u),opts=game.options(slot);
+  const kills=u.kills+(u.kills===1?' kill':' kills')+(s.execute?' · '+u.executes+' executed':'');
   const key=[slot,u.level,u.target,game.refund(slot),...opts.map(o=>o.cost>game.credits)].join('-');
   if(key===lastPanel){
-    $('#kills').textContent=u.kills+' kills';
+    $('#kills').textContent=kills;
     return;
   }
   lastPanel=key;
@@ -302,7 +310,7 @@ function inspect(){
   inspector.className='panel '+(u.x>800?'left':'right');
   inspector.innerHTML=`${close}<span class="label">${towers[u.type].name} / Lv ${u.level}${game.powered?.includes(slot)?' / +30% rate':''}</span><h2>${u.level>1?s.name:towers[u.type].role}</h2>
   <p style="margin-top:.45em">${s.desc}</p>${dataSheet(s)}
-  <small>Target priority · <span id="kills">${u.kills} kills</span></small><div class="row">${['first','strong','fast','last'].map(m=>button('target.'+m,m,'mode '+(m===u.target?'on':''))).join('')}</div>
+  <small>Target priority</small><small id="kills">${kills}</small><div class="row">${['first','strong','fast','last'].map(m=>button('target.'+m,m,'mode '+(m===u.target?'on':''))).join('')}</div>
   <small>${['','Choose one upgrade path','Final upgrade','Fully upgraded'][u.level]}</small>
   ${opts.map(o=>button('upgrade.'+o.branch,`<div>${o.name}${price(o.cost)}</div><p>${o.desc}</p>`,'option '+(game.credits<o.cost?'poor':''))).join('')}
   ${button('sell','Sell '+price(game.refund(slot)),'sell')}`;
@@ -521,6 +529,7 @@ function book(tab='guide'){
       field('Wave 12 / '+game.bossSkill.name,'At 70% and 35% boss health, the following ability activates. '+game.bossSkill.detail)+
       field('Deploy','Choose a faction card, then a + site. You can also choose a site first. Build around bends to keep enemies in range longer. Select the hostile count to study a wave.')+roster(false)+
       field('Upgrade and retarget','Select a tower to choose its specialization and a final upgrade. First targets the front of the column, Last the rear, Strong the most remaining health and shields, Fast the highest base speed. Sell for a full refund before firing or 75% of committed credits after.')+
+      field('Glitchborn execute','Ghost round finishes non-boss enemies left below 10% health after the shot. Last word raises the threshold to 18%. The red Execute flash and the tower’s kill counter show when it triggers.')+
       field('EMP Pulse',empText())+
       field('Underground network','Answer optional intercepts before launching waves 2, 5, 8 and 11. Read the Lore files for clues. After waves 3, 6 and 9, choose a permanent doctrine for this run.')+
       field('Controls','1–4 select factions · Space starts or pauses a wave · E fires EMP · X changes speed · M toggles audio · F opens this manual · S opens sector select · Esc cancels or pauses. Progress saves automatically in this browser when storage is available.');
@@ -661,13 +670,16 @@ function frame(now){
   framePending=false;
   if(document.hidden)return;
   const dt=prev?Math.min(.12,(now-prev)*.001):0;prev=now;
+  render.reduced=prefs.reduced;
   if(!modal){
     t+=dt;game.update(dt,speed);
     if(game.phase==='combat'&&(saveTimer+=dt)>2){saveTimer=0;save()}
     sync();
   }
   ctx.clearRect(0,0,1600,746);
-  atmosphere(ctx,prefs.reduced?0:t,game.phase==='build',prefs.reduced,game);
+  const lightTime=prefs.reduced?0:t;
+  Stage.floor(ctx,lightTime,game.sector,prefs.reduced);
+  atmosphere(ctx,lightTime,game.phase==='build',prefs.reduced,game);
   let focus=slot>=0?slot:over;
   if(focus>=0){
     const tower=game.at(focus),p=game.slots[focus];
@@ -689,13 +701,14 @@ function frame(now){
     if(game.at(i))return;
     const hot=focus===i;
     if(selected||hot)glow(ctx,x,y,72,'73,234,255',.52+.21*Math.sin(t*4));
-    const f=hot?1.13:1;
-    ctx.drawImage(pads[+hot],x-65*f,y-56*f,130*f,112*f);
+    Stage.pad(ctx,x,y,hot,lightTime,!!selected);
   });
-  render.draw(ctx,{towers:game.towers.map(project),enemies:game.enemies.map(project)},t,modal?0:dt);
+  render.draw(ctx,{sector:game.sector,vertical,towers:game.towers.map(project),enemies:game.enemies.map(project)},t,modal?0:dt);
   ctx.restore();
+  Stage.air(ctx,lightTime,game.sector,prefs.reduced);
   if(!modal)requestFrame();
 }
+$('#machinery').addEventListener('load',requestFrame);
 window.addEventListener('resize',resize);
 resize();volume();init('normal',readSave(zone));
 })();

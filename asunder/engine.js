@@ -7,7 +7,7 @@
     glitch: {
       name:'Glitchborn', role:'Sniper', color:'#ff3943', cost:115,
       desc:'Long-range rifle. Ignores armor. Targets the strongest foe first.',
-      damage:68, range:315, interval:1.2, pierce:true
+      damage:72, range:315, interval:1.15, pierce:true
     },
     node: {
       name:'Nodewalker', role:'Control', color:'#eeff32', cost:90,
@@ -31,10 +31,10 @@
   const branches = {
     glitch: [
       [
-        tier('Ghost round',145,'160 damage, +40 range. Executes foes below 10% HP.',{damage:160,range:355,execute:0.1}),
-        tier('Last word',235,'310 damage. Execute threshold rises to 18%.',{damage:310,execute:0.18})
+        tier('Ghost round',145,'160 damage, +40 range. Executes non-boss targets left below 10% HP.',{damage:160,range:355,interval:1.08,execute:0.1}),
+        tier('Last word',235,'310 damage. Executes non-boss targets left below 18% HP.',{damage:310,execute:0.18})
       ],[
-        tier('Crossfire',125,'60 damage every 0.55s. +35% against slowed or marked foes.',{damage:60,interval:0.55,ambush:0.35}),
+        tier('Crossfire',125,'60 damage every 0.5s. +35% against slowed or marked foes.',{damage:60,interval:0.5,ambush:0.35}),
         tier('Doppelgänger',210,'72 damage. Fires at two targets at once.',{damage:72,dual:true})
       ]
     ],
@@ -352,7 +352,7 @@
     if(!Array.isArray(s.towers)||s.towers.length>slotCount||!s.towers.every(t=>
       t&&Object.hasOwn(towers,t.type)&&Number.isInteger(t.slot)&&t.slot>=0&&t.slot<slotCount&&
       Object.hasOwn(score,t.target)&&[1,2,3].includes(t.level)&&(t.level===1||[0,1].includes(t.branch))&&
-      [t.kills,t.spent,t.x,t.y].every(Number.isFinite)))return false;
+      [t.kills,t.spent,t.x,t.y].every(Number.isFinite)&&(t.executes==null||Number.isSafeInteger(t.executes)&&t.executes>=0)))return false;
     if(s.charge&&(!s.towers.some(t=>t.slot===s.charge.slot)||!Number.isFinite(s.charge.ticks)))return false;
     if(!Array.isArray(s.enemies)||!s.enemies.every(e=>e&&Object.hasOwn(enemies,e.type)))return false;
     if(s.backup&&!Object.hasOwn(enemies,s.backup))return false;
@@ -393,10 +393,13 @@
       for(const key of this.stateKeys) {
         this[key]=saved && Object.hasOwn(saved,key) ? clone(saved[key]) : initial[key];
       }
-      // Earlier previews saved wave-long tower shutdowns as "wrecked".
-      for(const tower of this.towers)if(Object.hasOwn(tower,'wrecked')){
-        tower.disabled=tower.wrecked;
-        delete tower.wrecked;
+      for(const tower of this.towers){
+        tower.executes??=0;
+        // Earlier previews saved wave-long tower shutdowns as "wrecked".
+        if(Object.hasOwn(tower,'wrecked')){
+          tower.disabled=tower.wrecked;
+          delete tower.wrecked;
+        }
       }
       this.sector=sector;
       this.waves=regions[sector].waves.slice();
@@ -427,7 +430,7 @@
       if(!this.active||!Number.isInteger(slot)||!this.slots[slot]||this.at(slot)||
          !Object.hasOwn(towers,type)||this.credits<towers[type].cost) return false;
       const tower={...this.slots[slot],slot,type,level:1,branch:null,
-        target:type==='glitch'?'strong':'first',kills:0,spent:towers[type].cost,
+        target:type==='glitch'?'strong':'first',kills:0,executes:0,spent:towers[type].cost,
         committed:0,angle:-Math.PI/2,cd:0};
       this.towers.push(tower);
       this.credits-=tower.spent;
@@ -849,17 +852,19 @@
         e.shield+=heat;
         e.maxShield=Math.max(e.maxShield,e.shield);
       }
-      if(s.execute&&!boss&&e.hp<e.maxHp*s.execute) e.hp=0;
-      if(e.hp<=0) this._kill(e,t);
+      // Only a target that survived the shot can credit an execution.
+      const executed=!!s.execute&&!boss&&e.hp>0&&e.hp<e.maxHp*s.execute;
+      if(e.hp<=0||executed) this._kill(e,t,executed);
     }
-    _kill(enemy,tower) {
+    _kill(enemy,tower,executed=false) {
       if(this.wave===12&&this.sector==='morgue'&&!enemy.summoned&&enemy.type!==B)this.backup=enemy.type;
       const reward=enemies[enemy.type].reward;
       enemy.hp=0;
       this.kills++;
       if(tower) tower.kills++;
+      if(executed) tower.executes++;
       this.credits+=reward;
-      this.emit({kind:'kill',tower,enemy,reward});
+      this.emit({kind:'kill',tower,enemy,reward,executed});
       if(enemy.mark) {
         const broker=this.at(enemy.owner);
         this.credits+=enemy.bounty;

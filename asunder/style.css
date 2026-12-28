@@ -13,10 +13,10 @@ svg{display:block;width:1.3em;height:1.3em;flex-shrink:0}
 i{display:inline-flex;align-items:center;font-style:normal}
 b,strong{font-weight:800}
 small,kbd,.label,.location,#toast,#hint{font:700 .86em/1.1 'Courier New',monospace;letter-spacing:.09em;text-transform:uppercase}
-.underlay,.vignette,.flash,#pads,#battle{position:absolute;inset:0;pointer-events:none}
+.underlay,.vignette,.flash,#pads,#battle,#illumination{position:absolute;inset:0;pointer-events:none}
 .underlay{background:var(--landscape) center/cover;filter:blur(16px) brightness(.5);transform:scale(1.08)}
 #scene{position:absolute;width:min(100%,222dvh);height:calc(100% - var(--head) - var(--hand) * .33);max-height:62vw;top:calc(50% + var(--head)*.4 - var(--hand)*.21);left:50%;transform:translate(-50%,-50%);background:var(--landscape) center/100% 100%;box-shadow:0 0 50px 45px #101020;touch-action:none}
-#battle{width:100%;height:100%}
+#battle,#illumination{width:100%;height:100%}
 .vignette{background:linear-gradient(#080912 calc(var(--head) - 1.5em),#0d0e1c88 var(--head),transparent calc(var(--head) + 4.5em),transparent 68%,#09091488 calc(100% - var(--hand)),#080812 99%);box-shadow:inset 0 0 6em #07031360}
 .flash{box-shadow:inset 0 0 8em var(--fx);background:color-mix(in srgb,var(--fx) 20%,transparent);opacity:0}
 .pad{pointer-events:auto;position:absolute;width:7.2%;height:15%;transform:translate(-50%,-50%)!important;border-radius:45%}
@@ -396,6 +396,10 @@ kbd{position:absolute;top:.5em;left:.5em;z-index:1;display:grid;place-items:cent
  .mission .commander .portrait{width:2.85em}
 }
 
+@media(max-aspect-ratio:7/10){
+ .finalWave #scene{width:calc(100dvh - 39em);top:calc(50% - 2.5em)}
+}
+
 /* A single live charge, aligned to the pad in both board orientations. */
 #guard{
  --alarm:#ff982f;--size:clamp(82px,8.6vw,158px);
@@ -421,3 +425,9 @@ kbd{position:absolute;top:.5em;left:.5em;z-index:1;display:grid;place-items:cent
 #guard::after{right:-3%}
 #dialog .defenseScore{font:700 .87em 'Courier New',monospace;text-transform:uppercase;text-align:center;letter-spacing:.06em;color:var(--mint)}
 @media(max-width:650px),(max-height:500px){#guard{--size:68px}}
+#inspector #kills{float:right;color:#ffe5cb;letter-spacing:0}
+@media(orientation:landscape){
+ main:has(#boss:not([hidden])) .location{max-width:calc(50% - 17.5em)}
+ main:has(#boss:not([hidden])) .location :is(.tier,em){display:none}
+ main:has(#boss:not([hidden])) .location>span:first-of-type{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
