@@ -2,6 +2,8 @@
 @import 'tailwindcss/utilities.css' source(none);
 @config '../tailwind.config.cjs';
 @source '../index.html';
+@source '../merch/index.html';
+@source '../merch/merch.js';
 @source '../staking/index.html';
 @source '../staking/app.js';
 @source '../staking/citizens-preview.js';

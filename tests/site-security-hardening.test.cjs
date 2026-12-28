@@ -251,6 +251,7 @@ test('shared/tailwind.css is compiled and referenced by all migrated site pages'
     assert.ok(css.length > 20_000, 'shared/tailwind.css should contain compiled site styles');
     for (const page of [
         'index.html',
+        'merch/index.html',
         'staking/index.html',
         'swap/index.html',
         'airdrop/index.html',

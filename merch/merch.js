@@ -1,216 +1,231 @@
 (function () {
     'use strict';
 
-    const catalog = window.AlphaCityMerchCatalog || { products: [], status: 'preview', shopUrl: '' };
-    const grid = document.getElementById('product-grid');
-    const count = document.getElementById('product-count');
-    const filters = [...document.querySelectorAll('[data-filter]')];
-    let activeFilter = 'all';
-    let walletConnector = null;
+    const $ = id => document.getElementById(id);
+    const { products } = window.AlphaCityMerchCatalog;
+    const fw = window.AlphaCityFourthwall;
+    const shop = window.AlphaCityShop;
+    const options = fw.options(products);
+    const storageKey = 'alphacity.merch.bag.v1';
+    const previewNote = 'Preview only. Your bag is saved on this device. Checkout opens when the collection launches.';
+    let live = false;
+    let saved = true;
+    let active = 'all';
+    let bag = {};
+    let current;
+    let selected;
+    try { bag = fw.readBag(JSON.parse(localStorage.getItem(storageKey)), products); }
+    catch { saved = false; }
 
-    function track(eventName, properties) {
-        try { window.AlphaCityTelemetry?.track(eventName, properties); } catch (_) {}
+    function track(event, properties) {
+        try { window.AlphaCityTelemetry?.track(event, properties); } catch {}
     }
 
-    function safeText(value) {
-        return String(value == null ? '' : value);
+    function el(tag, text, className) {
+        const node = document.createElement(tag);
+        if (text != null) node.textContent = text;
+        if (className) node.className = className;
+        return node;
     }
 
-    function shopLink(value) {
-        if (!value) return '';
-        try {
-            const url = new URL(value, window.location.href);
-            return url.protocol === 'https:' && !url.username && !url.password ? url.href : '';
-        } catch (_) { return ''; }
+    function photo(product, size = 480) {
+        return '/merch/images/' + product.id + '-' + size + '.webp';
     }
 
-    function formatIndex(index) {
-        return `AC-${String(index + 1).padStart(3, '0')}`;
-    }
-
-    function filteredProducts() {
-        const products = Array.isArray(catalog.products) ? catalog.products : [];
-        if (activeFilter === 'all') return products;
-        return products.filter((product) => product.category === activeFilter);
-    }
-
-    function buildProductCard(product, index) {
-        const productUrl = shopLink(product.url);
-        const article = document.createElement('article');
-        article.className = 'product-card';
-        article.style.animationDelay = `${Math.min(index * 45, 220)}ms`;
-
-        const visual = document.createElement('div');
-        visual.className = 'product-visual';
-        visual.style.setProperty('--product-bg', product.background || '#dce6ee');
-
-        const badge = document.createElement('span');
-        badge.className = 'product-badge';
-        badge.textContent = safeText(product.badge || (productUrl ? 'Available now' : 'Coming soon'));
-        visual.append(badge);
-
-        if (product.image) {
-            const image = document.createElement('img');
-            image.src = product.image;
-            image.alt = safeText(product.name);
+    function renderGrid() {
+        const items = products.filter(p => active === 'all' || p.category === active);
+        const sort = $('sort').value;
+        if (sort !== 'featured') items.sort((a, b) => (a.price - b.price) * (sort === 'low' ? 1 : -1));
+        $('sort-label').textContent = sort === 'featured' ? 'Sort by' : 'Price ' + (sort === 'low' ? '↑' : '↓');
+        $('product-count').textContent = '(' + items.length + ')';
+        $('product-grid').replaceChildren(...items.map(product => {
+            const card = el('button', null, 'card');
+            card.dataset.product = product.id;
+            card.setAttribute('aria-haspopup', 'dialog');
+            const frame = el('span', null, 'frame');
+            const image = new Image(480, 480);
+            image.alt = '';
             image.loading = 'lazy';
             image.decoding = 'async';
-            visual.append(image);
-        } else {
-            const mock = document.createElement('div');
-            mock.className = `product-mock mock-${safeText(product.mock || 'tee')}`;
-            mock.setAttribute('aria-hidden', 'true');
-            visual.append(mock);
+            image.srcset = photo(product) + ' 480w, ' + photo(product, 1000) + ' 1000w';
+            image.sizes = '(min-width: 1536px) 475px, (min-width: 1280px) 389px, (min-width: 1024px) 304px, (min-width: 768px) 348px, 46vw';
+            image.src = photo(product);
+            const plus = el('span', '+', 'plus');
+            plus.setAttribute('aria-hidden', 'true');
+            frame.append(image, plus);
+            card.append(frame, el('strong', product.name), el('span', '$' + product.price, 'price'), el('small', product.finish));
+            return card;
+        }));
+    }
+
+    function showProduct(product) {
+        current = product;
+        selected = product.sizes ? null : 'one';
+        $('zoom').setAttribute('aria-pressed', 'false');
+        $('photo').src = photo(product, 1000);
+        $('photo').alt = product.name + ' in ' + product.finish;
+        $('product-title').textContent = product.name;
+        $('price').textContent = '$' + product.price + ' USD · ' + product.finish;
+        $('description').textContent = product.description;
+        $('detail').textContent = product.detail;
+        $('sizes').hidden = !product.sizes;
+        $('size-list').replaceChildren(...(product.sizes || []).map(size => {
+            const button = el('button', size);
+            button.setAttribute('aria-pressed', 'false');
+            button.onclick = () => {
+                selected = size;
+                for (const b of $('size-list').children) b.setAttribute('aria-pressed', b === button);
+                updateAdd();
+            };
+            return button;
+        }));
+        updateAdd();
+        $('product').showModal();
+        $('product').scrollTop = 0;
+        track('merch_product_click', { product_id: product.id });
+    }
+
+    function updateAdd() {
+        const full = bag[current.id + ':' + selected] >= fw.limit;
+        $('add').disabled = !selected || full;
+        $('add').textContent = !selected ? 'Select a size' : full ? 'Bag limit reached' : 'Add to bag · $' + current.price;
+        $('add-note').textContent = live ? 'Made to order · Checkout by Fourthwall' : 'Collection preview · Checkout opens soon';
+    }
+
+    function change(key, qty) {
+        if (qty > fw.limit) return;
+        if (qty > 0) bag[key] = qty;
+        else delete bag[key];
+        try {
+            localStorage.setItem(storageKey, JSON.stringify(bag));
+            saved = true;
+        } catch { saved = false; }
+        renderBag();
+    }
+
+    function lineItem({ product, key, size }) {
+        const qty = bag[key];
+        const row = el('div', null, 'item');
+        const image = new Image(92, 92);
+        image.src = photo(product);
+        image.alt = '';
+        const info = el('div');
+        const label = product.name + (size === 'one' ? '' : ' · ' + size);
+        const controls = el('div', null, 'quantity');
+        const minus = el('button', '−');
+        const plus = el('button', '+');
+        const remove = el('button', 'Remove', 'remove');
+        controls.append(minus, el('span', qty), plus, remove);
+        for (const [button, action, value] of [[minus, 'Decrease', qty - 1], [plus, 'Increase', qty + 1], [remove, 'Remove', 0]]) {
+            button.setAttribute('aria-label', action + ' ' + label);
+            button.onclick = () => {
+                change(key, value);
+                const next = $('lines').querySelector('[aria-label="' + action + ' ' + label + '"]');
+                if (next && !next.disabled) next.focus();
+                else $('continue').focus();
+            };
         }
-
-        const itemIndex = document.createElement('span');
-        itemIndex.className = 'product-index';
-        itemIndex.textContent = formatIndex(index);
-        visual.append(itemIndex);
-
-        const meta = document.createElement('div');
-        meta.className = 'product-meta';
-
-        const copy = document.createElement('div');
-        const type = document.createElement('p');
-        type.className = 'product-type';
-        type.textContent = safeText(product.type);
-        const title = document.createElement('h3');
-        title.textContent = safeText(product.name);
-        const description = document.createElement('p');
-        description.className = 'description';
-        description.textContent = safeText(product.description);
-        copy.append(type, title, description);
-
-        const price = document.createElement('p');
-        price.className = 'product-price';
-        price.textContent = safeText(product.price || 'TBA');
-        meta.append(copy, price);
-
-        const action = document.createElement(productUrl ? 'a' : 'span');
-        action.className = 'product-action';
-        const actionLabel = document.createElement('span');
-        actionLabel.textContent = productUrl ? 'View product' : 'In development';
-        const arrow = document.createElement('span');
-        arrow.textContent = productUrl ? '↗' : '—';
-        arrow.setAttribute('aria-hidden', 'true');
-        action.append(actionLabel, arrow);
-
-        if (productUrl) {
-            action.href = productUrl;
-            action.target = '_blank';
-            action.rel = 'noopener noreferrer';
-            action.setAttribute('aria-label', `View ${safeText(product.name)} in the Alpha City shop`);
-            action.addEventListener('click', () => track('merch_product_click', {
-                product_id: safeText(product.id),
-                platform: safeText(catalog.platform),
-            }));
-        } else {
-            action.setAttribute('aria-disabled', 'true');
-        }
-
-        meta.append(action);
-        article.append(visual, meta);
-        return article;
+        plus.disabled = qty >= fw.limit;
+        info.append(el('strong', label), controls);
+        row.append(image, info, el('span', '$' + product.price * qty));
+        return row;
     }
 
-    function renderProducts() {
-        const products = filteredProducts();
-        grid.replaceChildren();
-
-        if (!products.length) {
-            const empty = document.createElement('div');
-            empty.className = 'empty-catalog';
-            const heading = document.createElement('strong');
-            heading.textContent = 'No products in this sector yet.';
-            const copy = document.createElement('p');
-            copy.textContent = 'Try another category or check back when the next issue is published.';
-            empty.append(heading, copy);
-            grid.append(empty);
-        } else {
-            products.forEach((product, index) => grid.append(buildProductCard(product, index)));
-        }
-
-        count.textContent = `${products.length} ${products.length === 1 ? 'item' : 'items'} / ${activeFilter === 'all' ? 'full preview' : activeFilter}`;
+    function renderBag() {
+        const entries = options.filter(item => bag[item.key]);
+        const count = Object.values(bag).reduce((n, qty) => n + qty, 0);
+        $('bag-count').textContent = count;
+        $('open-bag').setAttribute('aria-label', 'Shopping bag, ' + count + (count === 1 ? ' item' : ' items'));
+        $('lines').replaceChildren(...entries.map(lineItem));
+        if (!count) $('lines').append(el('p', 'Your bag is empty.'));
+        $('totals').hidden = !count;
+        $('subtotal').textContent = '$' + entries.reduce((sum, row) => sum + bag[row.key] * row.product.price, 0) + ' USD';
+        $('checkout-note').textContent = live ? 'Shipping and tax calculated at Fourthwall checkout.' :
+            saved ? previewNote : 'Preview only. Storage is unavailable, so this bag lasts until you leave the page.';
+        $('checkout').disabled = !count || !live;
     }
 
-    function setFilter(filter) {
-        activeFilter = filter;
-        filters.forEach((button) => {
-            const selected = button.dataset.filter === filter;
-            button.classList.toggle('active', selected);
-            button.setAttribute('aria-pressed', String(selected));
-        });
-        renderProducts();
-        track('merch_filter', { category: filter });
-    }
-
-    function setupShopLinks() {
-        const shopUrl = shopLink(catalog.shopUrl);
-        if (!shopUrl) return;
-        [
-            document.getElementById('shop-all-hero'),
-            document.getElementById('shop-all-collection'),
-        ].forEach((link) => {
-            if (!link) return;
-            link.href = shopUrl;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            link.addEventListener('click', () => track('merch_shop_click', { placement: link.id }));
-        });
-        document.getElementById('shop-all-hero').textContent = 'Shop the full drop';
-        document.getElementById('shop-all-collection').innerHTML = 'Shop all products <span>↗</span>';
-    }
-
-    function setupMobileMenu() {
-        const button = document.getElementById('mobile-menu-button');
-        const menu = document.getElementById('mobile-menu');
-        const close = () => {
-            button.setAttribute('aria-expanded', 'false');
-            button.setAttribute('aria-label', 'Open menu');
-            menu.hidden = true;
+    for (const dialog of document.querySelectorAll('dialog')) {
+        dialog.querySelector('.close').onclick = () => dialog.close();
+        dialog.onclick = event => {
+            if (event.target === dialog) dialog.close();
         };
-        button.addEventListener('click', () => {
-            const open = button.getAttribute('aria-expanded') === 'true';
-            button.setAttribute('aria-expanded', String(!open));
-            button.setAttribute('aria-label', open ? 'Open menu' : 'Close menu');
-            menu.hidden = open;
-        });
-        menu.querySelectorAll('a').forEach((link) => link.addEventListener('click', close));
-        document.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && !menu.hidden) {
-                close();
-                button.focus();
-            }
-        });
-        window.addEventListener('resize', () => { if (window.innerWidth > 960) close(); });
     }
-
-    function setupWallet() {
-        if (!window.AlphaCityWalletConnector) {
-            console.warn('[merch] The shared wallet connector did not load.');
-            return;
-        }
-        walletConnector = window.AlphaCityWalletConnector.create({
-            button: document.getElementById('connect-wallet-btn'),
-            onChange(session) {
-                track('merch_wallet_state', { connected: Boolean(session?.address) });
-            },
-        });
+    for (const button of document.querySelectorAll('[data-filter]')) {
+        button.onclick = () => {
+            active = button.dataset.filter;
+            for (const b of document.querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', b === button);
+            renderGrid();
+            track('merch_filter', { category: active });
+        };
     }
-
-    function initialize() {
-        document.getElementById('current-year').textContent = String(new Date().getFullYear());
-        filters.forEach((button) => button.addEventListener('click', () => setFilter(button.dataset.filter)));
-        setupMobileMenu();
-        setupShopLinks();
-        setupWallet();
-        renderProducts();
-    }
-
-    document.addEventListener('DOMContentLoaded', initialize);
-    window.addEventListener('pagehide', event => {
-        if (event.persisted) return;
-        try { walletConnector?.destroy?.(); } catch (_) {}
+    $('sort').onchange = renderGrid;
+    document.querySelector('main').addEventListener('click', event => {
+        const id = event.target.closest('[data-product]')?.dataset.product;
+        if (id) showProduct(products.find(p => p.id === id));
     });
+    $('zoom').onclick = () => $('zoom').setAttribute('aria-pressed', $('zoom').getAttribute('aria-pressed') !== 'true');
+    $('add').onclick = () => {
+        if (!selected) return;
+        const key = current.id + ':' + selected;
+        change(key, (bag[key] || 0) + 1);
+        track('merch_add', { product_id: current.id });
+        $('product').close();
+        $('bag').showModal();
+    };
+    $('open-bag').onclick = () => $('bag').showModal();
+    $('continue').onclick = () => {
+        $('bag').close();
+        $('collection').scrollIntoView();
+        document.querySelector('[data-filter][aria-pressed="true"]').focus({ preventScroll: true });
+    };
+    window.addEventListener('storage', event => {
+        if (event.key !== storageKey && event.key !== null) return;
+        try { bag = fw.readBag(JSON.parse(event.newValue), products); } catch { return; }
+        renderBag();
+        if ($('product').open) updateAdd();
+    });
+    if (shop) {
+        try {
+            fw.validate(shop, products);
+            live = true;
+            $('mode').textContent = 'Made to order · USD';
+            $('order-info').textContent = 'Choose a size if needed, add items to your bag and continue to Fourthwall to confirm availability, delivery and payment.';
+            $('checkout').textContent = 'Checkout with Fourthwall ↗';
+        } catch {
+            $('mode').textContent = 'Checkout temporarily unavailable';
+        }
+    }
+    $('checkout').onclick = () => {
+        if (!live) return;
+        try {
+            const url = fw.checkout(shop, products, bag);
+            track('merch_checkout', { platform: 'Fourthwall' });
+            location.assign(url);
+        } catch {
+            $('checkout-note').textContent = 'Checkout unavailable. Please refresh and review your bag.';
+        }
+    };
+
+    function menu(open) {
+        $('menu').setAttribute('aria-expanded', open);
+        $('nav').classList.toggle('open', open);
+    }
+    document.addEventListener('click', event => menu(Boolean(event.target.closest('#menu')) && !$('nav').classList.contains('open')));
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && $('nav').classList.contains('open')) {
+            menu(false);
+            $('menu').focus();
+        }
+    });
+    window.matchMedia('(max-width: 1023px)').addEventListener('change', () => menu(false));
+    renderGrid();
+    renderBag();
+    if (window.AlphaCityWalletConnector) {
+        const wallet = window.AlphaCityWalletConnector.create({
+            button: $('connect-wallet-btn'),
+            onChange: session => track('merch_wallet_state', { connected: Boolean(session?.address) }),
+        });
+        window.addEventListener('pagehide', event => { if (!event.persisted) wallet?.destroy?.(); });
+    }
 })();
