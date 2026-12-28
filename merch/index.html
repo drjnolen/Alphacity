@@ -1,259 +1,141 @@
-<!DOCTYPE html>
-<html lang="en" class="scroll-smooth">
+<!doctype html>
+<html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Official Alpha City apparel, accessories, and field gear. Designed by Alpha City and made to order.">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="description" content="Explore Alpha City’s Graphite collection, from tonal streetwear to the Last Train desk mat and Crew stickers.">
     <meta name="theme-color" content="#111827">
     <meta name="referrer" content="strict-origin-when-cross-origin">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'self'">
     <link rel="canonical" href="https://alphacity.tech/merch/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Alpha City">
-    <meta property="og:title" content="Alpha City Supply Division">
-    <meta property="og:description" content="Official Alpha City apparel, accessories, and field gear. Made to order, built for citizens.">
+    <meta property="og:title" content="Graphite — Alpha City Supply">
+    <meta property="og:description" content="Drop 001. Tonal streetwear and desk essentials from Alpha City.">
     <meta property="og:url" content="https://alphacity.tech/merch/">
     <meta property="og:image" content="https://alphacity.tech/merch/og.png">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Alpha City Supply Division">
-    <meta name="twitter:description" content="Official Alpha City apparel, accessories, and field gear. Made to order, built for citizens.">
-    <meta name="twitter:image" content="https://alphacity.tech/merch/og.png">
-    <title>Supply Division — Alpha City Merch</title>
-
+    <title>Graphite — Alpha City Merch</title>
     <link rel="icon" type="image/jpeg" href="https://i.postimg.cc/9QgzZr7t/wd-1CLt-O-400x400.jpg">
     <link rel="apple-touch-icon" href="https://i.postimg.cc/9QgzZr7t/wd-1CLt-O-400x400.jpg">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/shared/tailwind.css">
     <link rel="stylesheet" href="/merch/merch.css">
-</head>
-<body>
-    <a class="skip-link" href="#main-content">Skip to content</a>
-
-    <header class="site-header">
-        <nav class="nav-shell" aria-label="Main navigation">
-            <a href="/" class="brand" aria-label="Alpha City home">
-                Alpha<span> City</span>
-                <small>Supply Division</small>
-            </a>
-
-            <div class="desktop-nav">
-                <a href="#collection">Collection</a>
-                <a href="#how-it-works">How it works</a>
-                <a href="#faq">FAQ</a>
-                <a href="/districts/">Districts</a>
-            </div>
-
-            <div class="nav-actions">
-                <a class="home-link" href="/">← Home</a>
-                <button id="connect-wallet-btn" class="wallet-button" type="button">Connect Wallet</button>
-                <button id="mobile-menu-button" class="menu-button" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">
-                    <span></span><span></span><span></span>
-                </button>
-            </div>
-        </nav>
-
-        <div id="mobile-menu" class="mobile-menu" hidden>
-            <a href="#collection">Collection</a>
-            <a href="#how-it-works">How it works</a>
-            <a href="#faq">FAQ</a>
-            <a href="/districts/">Districts</a>
-            <a href="/">Back to Alpha City</a>
-        </div>
-    </header>
-
-    <main id="main-content">
-        <section class="hero">
-            <div class="hero-grid" aria-hidden="true"></div>
-            <div class="hero-glow hero-glow-blue" aria-hidden="true"></div>
-            <div class="hero-glow hero-glow-gold" aria-hidden="true"></div>
-
-            <div class="page-shell hero-layout">
-                <div class="hero-copy">
-                    <p class="eyebrow"><span></span> Alpha City Supply Division</p>
-                    <h1>Wear the city.<br><em>Build the signal.</em></h1>
-                    <p class="hero-summary">Official apparel and field gear for citizens, builders, and believers. Every piece is made to order—no dead stock, no warehouse, just the drop.</p>
-                    <div class="hero-actions">
-                        <a class="button button-primary" href="#collection">Preview Drop 001</a>
-                        <a id="shop-all-hero" class="button button-secondary" href="#how-it-works">How ordering works</a>
-                    </div>
-                    <div class="hero-proof" aria-label="Store benefits">
-                        <span><b>01</b> Made to order</span>
-                        <span><b>02</b> Worldwide shipping</span>
-                        <span><b>03</b> Secure checkout</span>
-                    </div>
-                </div>
-
-                <div class="hero-art" aria-label="Alpha City merchandise preview">
-                    <div class="coordinate coordinate-top">40.7128° N / 74.0060° W</div>
-                    <div class="supply-card">
-                        <div class="supply-card-top">
-                            <span>AC / 001</span>
-                            <span>FIELD ISSUE</span>
-                        </div>
-                        <div class="hero-shirt" aria-hidden="true">
-                            <div class="hero-shirt-mark">A<span>C</span></div>
-                        </div>
-                        <div class="supply-card-bottom">
-                            <strong>CITIZEN STANDARD</strong>
-                            <span>AUTHORIZED SUPPLY</span>
-                        </div>
-                    </div>
-                    <div class="edition-stamp" aria-hidden="true">
-                        <span>DROP</span>
-                        <strong>001</strong>
-                        <small>COMING ONLINE</small>
-                    </div>
-                    <div class="coordinate coordinate-bottom">SECTOR 11 / MAINNET</div>
-                </div>
-            </div>
-        </section>
-
-        <section id="collection" class="collection-section">
-            <div class="page-shell">
-                <div class="section-heading">
-                    <div>
-                        <p class="eyebrow"><span></span> Drop 001 / Preview</p>
-                        <h2>City-issued essentials</h2>
-                    </div>
-                    <p>First-run pieces are being prepared now. Product photos, final pricing, and checkout links will activate here when the drop goes live.</p>
-                </div>
-
-                <div class="catalog-toolbar">
-                    <div id="catalog-filters" class="filter-group" aria-label="Filter products">
-                        <button type="button" class="filter-button active" data-filter="all" aria-pressed="true">All</button>
-                        <button type="button" class="filter-button" data-filter="apparel" aria-pressed="false">Apparel</button>
-                        <button type="button" class="filter-button" data-filter="accessories" aria-pressed="false">Accessories</button>
-                        <button type="button" class="filter-button" data-filter="home" aria-pressed="false">Home + Desk</button>
-                    </div>
-                    <p id="product-count" class="product-count" aria-live="polite"></p>
-                </div>
-
-                <div id="product-grid" class="product-grid" aria-live="polite"></div>
-
-                <div class="collection-footer">
-                    <p><span class="status-dot"></span> Designs in development</p>
-                    <a id="shop-all-collection" class="text-link" href="#how-it-works">See how the drop works <span>→</span></a>
-                </div>
-            </div>
-        </section>
-
-        <section id="how-it-works" class="process-section">
-            <div class="page-shell">
-                <div class="section-heading compact">
-                    <div>
-                        <p class="eyebrow"><span></span> From concept to doorstep</p>
-                        <h2>Made when you order</h2>
-                    </div>
-                    <p>Alpha City merchandise is produced on demand through Fourthwall. You get official gear without us manufacturing excess inventory.</p>
-                </div>
-
-                <div class="process-grid">
-                    <article class="process-card">
-                        <p class="step-number">01</p>
-                        <div class="step-icon">AC</div>
-                        <h3>Choose your issue</h3>
-                        <p>Pick a design, color, and size from the live Alpha City collection.</p>
-                    </article>
-                    <article class="process-card">
-                        <p class="step-number">02</p>
-                        <div class="step-icon">FW</div>
-                        <h3>Produced on demand</h3>
-                        <p>Your piece is printed, quality checked, and packed after checkout.</p>
-                    </article>
-                    <article class="process-card">
-                        <p class="step-number">03</p>
-                        <div class="step-icon">→</div>
-                        <h3>Shipped to your sector</h3>
-                        <p>Fourthwall handles delivery, order updates, and customer support.</p>
-                    </article>
-                </div>
-
-                <div class="platform-note">
-                    <div>
-                        <span class="platform-kicker">Fulfillment partner</span>
-                        <strong>Fourthwall</strong>
-                    </div>
-                    <p>Secure card and express checkout. Taxes are calculated at checkout. Your Alpha City wallet stays connected across the ecosystem, but no crypto transaction is required to order merchandise.</p>
-                    <a href="https://fourthwall.com/print-on-demand" target="_blank" rel="noopener noreferrer">About fulfillment <span aria-hidden="true">↗</span></a>
-                </div>
-            </div>
-        </section>
-
-        <section class="manifesto-section">
-            <div class="page-shell manifesto-layout">
-                <div>
-                    <p class="eyebrow light"><span></span> Citizen standard</p>
-                    <h2>Not promotional merch.<br>A city uniform.</h2>
-                </div>
-                <blockquote>
-                    <p>“Built for the people who show up before the skyline is finished.”</p>
-                    <footer>— Alpha City Supply Division</footer>
-                </blockquote>
-            </div>
-        </section>
-
-        <section id="faq" class="faq-section">
-            <div class="page-shell faq-layout">
-                <div class="faq-intro">
-                    <p class="eyebrow"><span></span> Field notes</p>
-                    <h2>Before you order</h2>
-                    <p>Everything you need to know about the first Alpha City merchandise drop.</p>
-                </div>
-
-                <div class="faq-list">
-                    <details>
-                        <summary>When will Drop 001 be available?<span>+</span></summary>
-                        <p>We are finalizing products and designs now. This page will switch from preview mode as soon as product links are published.</p>
-                    </details>
-                    <details>
-                        <summary>Do I need a Sui wallet to buy merch?<span>+</span></summary>
-                        <p>No. The shared wallet button keeps your Alpha City session available, but merchandise checkout uses standard payment methods and does not require a blockchain transaction.</p>
-                    </details>
-                    <details>
-                        <summary>Who makes and ships the products?<span>+</span></summary>
-                        <p>Fourthwall coordinates on-demand production, payment, shipping, and order support for products in the Alpha City collection.</p>
-                    </details>
-                    <details>
-                        <summary>Will orders ship internationally?<span>+</span></summary>
-                        <p>Fourthwall works with fulfillment partners in multiple regions and supports worldwide shipping for eligible products. Available methods and final shipping costs appear at checkout.</p>
-                    </details>
-                    <details>
-                        <summary>How do returns or damaged items work?<span>+</span></summary>
-                        <p>Order questions are handled through the support link in your Fourthwall order confirmation. Product-specific return details will also appear before checkout.</p>
-                    </details>
-                </div>
-            </div>
-        </section>
-
-        <section class="closing-section">
-            <div class="page-shell closing-card">
-                <p class="eyebrow light"><span></span> Transmission incoming</p>
-                <h2>Drop 001 is taking shape.</h2>
-                <p>Check back for the first issue of official Alpha City apparel and field gear.</p>
-                <div class="closing-actions">
-                    <a class="button button-primary" href="#collection">View the preview</a>
-                    <a class="button button-dark" href="https://x.com/AlphaCitySUI" target="_blank" rel="noopener noreferrer">Follow Alpha City <span aria-hidden="true">↗</span></a>
-                </div>
-            </div>
-        </section>
-    </main>
-
-    <footer class="site-footer">
-        <div class="page-shell footer-layout">
-            <a href="/" class="brand footer-brand">Alpha<span> City</span><small>Supply Division</small></a>
-            <p>© <span id="current-year"></span> Alpha City. Official supply for an open city.</p>
-            <div>
-                <a href="/">Home</a>
-                <a href="/districts/">Districts</a>
-                <a href="https://x.com/AlphaCitySUI" target="_blank" rel="noopener noreferrer">X / Twitter</a>
-            </div>
-        </div>
-    </footer>
-
     <script defer src="/shared/wallet-sync.js"></script>
     <script defer src="/shared/wallet-connector.js"></script>
     <script defer src="/merch/catalog.js"></script>
+    <script defer src="/merch/fourthwall.js"></script>
+    <script defer src="/merch/shop.js"></script>
     <script defer src="/merch/merch.js"></script>
+</head>
+<body class="bg-dark-bg text-dark-text font-sans antialiased">
+    <a class="skip" href="#collection">Skip to products</a>
+    <header class="bg-dark-bg/85 backdrop-blur-md border-b border-gray-800 sticky top-0 z-50">
+        <div class="container mx-auto px-4 sm:px-6 lg:px-8 flex justify-between items-center h-20">
+            <a class="brand text-2xl sm:text-3xl font-bold text-white" href="/" aria-label="Alpha City home">Alpha<span class="text-brand-secondary"> City</span></a>
+            <nav id="nav" aria-label="Store" class="text-dark-text-secondary text-sm">
+                <a href="/">Home</a>
+                <a href="#collection">Collection</a><a href="#lookbook">Lookbook</a><a href="#faq">FAQ</a>
+                <a href="/districts/">Districts</a>
+            </nav>
+            <div class="tools">
+                <button id="connect-wallet-btn" type="button" class="bg-brand-primary text-white px-3 py-2.5 rounded-xl font-semibold hover:bg-brand-primary-hover shadow-lg shadow-blue-500/10 transition-all duration-200 text-xs flex items-center gap-2 sm:px-5 sm:text-sm">Connect Wallet</button>
+                <button id="open-bag" class="bg-dark-card border border-gray-700 rounded-xl font-semibold text-sm" aria-label="Shopping bag" aria-haspopup="dialog">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l1 14H3L4 7Zm5 2V6a3 3 0 0 1 6 0v3"/></svg>
+                    <span>Bag</span><b id="bag-count">0</b>
+                </button>
+                <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+            </div>
+        </div>
+    </header>
+    <main class="container mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+        <section class="hero bg-dark-card rounded-2xl overflow-hidden shadow-2xl border border-gray-800" aria-labelledby="hero-title">
+            <img src="/merch/images/hero-1983.webp" srcset="/merch/images/hero-1100.webp 1100w, /merch/images/hero-1983.webp 1983w" sizes="(max-width: 680px) 145vw, 100vw" alt="The Graphite Hoodie at Alpha City’s elevated railway" fetchpriority="high" width="1983" height="793">
+            <div class="hero-inner">
+                <p class="inline-flex rounded-full border border-blue-400/25 bg-blue-400/10 px-4 py-2 text-xs font-bold uppercase tracking-[.2em] text-blue-300">Drop 001 · Graphite</p>
+                <h1 id="hero-title" class="text-4xl md:text-5xl lg:text-6xl font-bold text-white">Alpha City <span class="text-brand-secondary">Merch</span></h1>
+                <p class="summary text-gray-300">Minimalist streetwear and desk essentials from Alpha City.</p>
+                <div class="hero-actions">
+                    <a href="#collection" class="primary">Explore collection <span aria-hidden="true">↓</span></a>
+                    <button class="feature" data-product="hoodie">View hoodie <span aria-hidden="true">→</span></button>
+                </div>
+            </div>
+        </section>
+        <section id="collection" class="section">
+            <div class="heading">
+                <h2 class="text-3xl md:text-4xl font-bold text-white">Collection <sup id="product-count" aria-live="polite"></sup></h2>
+                <p class="status" id="mode">Preview · Orders open soon</p>
+            </div>
+            <div class="toolbar">
+                <div id="catalog-filters" role="group" aria-label="Filter products">
+                    <button data-filter="all" aria-pressed="true">All</button>
+                    <button data-filter="apparel" aria-pressed="false">Apparel</button>
+                    <button data-filter="accessories" aria-pressed="false">Accessories</button>
+                    <button data-filter="home" aria-pressed="false">Home &amp; Desk</button>
+                </div>
+                <label class="sort">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h20M5 12h14M9 18h6"/></svg>
+                    <span id="sort-label">Sort by</span>
+                    <select id="sort" aria-label="Sort by">
+                        <option value="featured">Featured</option><option value="low">Price, low to high</option><option value="high">Price, high to low</option>
+                    </select>
+                </label>
+            </div>
+            <div id="product-grid"></div>
+            <noscript>Enable JavaScript to browse the collection and manage your bag.</noscript>
+        </section>
+        <section id="lookbook" class="section">
+            <p class="text-sm font-semibold text-brand-primary uppercase tracking-wider mb-2">Drop 001</p>
+            <h2 class="text-3xl md:text-4xl font-bold text-white mb-6">Lookbook</h2>
+            <div class="spread">
+                <button data-product="tee"><img src="/merch/images/collection-960.webp" alt="The Graphite tee, hoodie and neck wrap" width="960" height="640" loading="lazy"><span>Graphite Tee <b>↗</b></span></button>
+                <button data-product="mat"><img src="/merch/images/station-960.webp" alt="The Last Train desk mat below a keyboard" width="960" height="640" loading="lazy"><span>Last Train Desk Mat <b>↗</b></span></button>
+            </div>
+        </section>
+        <section class="section" id="faq">
+            <h2 class="text-3xl md:text-4xl font-bold text-white">FAQ</h2>
+            <div>
+                <details><summary>How do I place an order?</summary><p id="order-info">This is a preview. You can save items in your bag on this device. Orders will open once the collection is available on Fourthwall.</p></details>
+                <details><summary>Do I need a wallet?</summary><p>No. The Alpha City wallet connection is optional and separate from shopping. Fourthwall handles payment at checkout.</p></details>
+                <details><summary>Where do you ship?</summary><p>Fourthwall shows available destinations, shipping options, taxes and delivery estimates for your address at checkout. Items may arrive separately.</p></details>
+                <details><summary>How do I get help with an order?</summary><p>Use the support link in your Fourthwall order confirmation for tracking, changes or problems with an item. Include your order number and a photo if something arrived damaged.</p></details>
+            </div>
+        </section>
+    </main>
+    <footer class="border-t border-gray-800 py-8 text-dark-text-secondary text-sm">
+        <div class="container mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-4">
+            <a href="/" class="hover:text-white">← Back to Alpha City</a>
+            <span>USD · Powered by Fourthwall</span>
+            <a href="https://x.com/AlphaCitySUI" class="hover:text-white" rel="noopener noreferrer" target="_blank">Follow Alpha City on X ↗</a>
+        </div>
+    </footer>
+    <dialog id="product" aria-labelledby="product-title">
+        <button class="close" aria-label="Close product">×</button>
+        <div class="product-layout">
+            <button id="zoom" aria-label="Zoom product image" aria-pressed="false"><img id="photo" alt="" width="1000" height="1000"></button>
+            <div class="info">
+                <p class="text-sm font-semibold text-brand-primary uppercase tracking-wider">Drop 001</p><h2 id="product-title"></h2>
+                <p id="price"></p><p id="description"></p><p id="detail"></p>
+                <fieldset id="sizes"><legend>Size</legend><div id="size-list"></div></fieldset>
+                <button id="add" class="primary">Add to bag</button>
+                <p id="add-note" class="note" role="status"></p>
+            </div>
+        </div>
+    </dialog>
+    <dialog id="bag" aria-labelledby="bag-title">
+        <div class="drawer">
+            <button class="close" aria-label="Close bag">×</button>
+            <h2 id="bag-title">Your bag</h2>
+            <div id="lines"></div>
+            <div id="totals" hidden>
+                <div class="subtotal">Subtotal <strong id="subtotal" aria-live="polite"></strong></div>
+                <p class="note" id="checkout-note"></p>
+                <button id="checkout" class="primary" disabled>Checkout opens soon</button>
+            </div>
+            <button id="continue">Continue browsing</button>
+        </div>
+    </dialog>
 </body>
 </html>

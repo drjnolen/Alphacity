@@ -133,6 +133,27 @@ async function smoke() {
                 const bundle = JSON.parse(await fs.readFile(await download.path(), 'utf8'));
                 assert.equal(bundle.collection.id, 'example-collection');
             }
+            if (route === '/merch/') {
+                await page.locator('[data-filter="home"]').click();
+                assert.equal(await page.locator('.card').count(), 2);
+                await page.selectOption('#sort', 'low');
+                assert.equal(await page.locator('.card').first().getAttribute('data-product'), 'mug');
+                await page.locator('.feature').click();
+                assert.ok(await page.locator('#add').isDisabled());
+                await page.getByRole('button', { name: 'XL', exact: true }).click();
+                await page.locator('#add').click();
+                await page.locator('[aria-label^="Increase"]').click();
+                assert.equal(await page.locator('#subtotal').textContent(), '$108 USD');
+                if (!await page.evaluate(() => window.AlphaCityShop)) {
+                    assert.ok(await page.locator('#checkout').isDisabled());
+                }
+                await page.reload();
+                await page.locator('#open-bag').click();
+                assert.equal(await page.locator('#subtotal').textContent(), '$108 USD');
+                await page.locator('.remove').click();
+                assert.ok(await page.locator('#totals').isHidden());
+                await page.keyboard.press('Escape');
+            }
             if (route === '/venture/') {
                 for (const action of ['doHireHelp', 'menu', 'doDigTreasure', 'menu', 'startGauntlet', 'selectRoute', 'selectFaction', 'confirmFaction', 'useAbility']) {
                     await page.locator('.screen.active [data-action="' + action + '"]').first().click();

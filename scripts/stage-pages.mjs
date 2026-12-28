@@ -65,6 +65,7 @@ export async function stagePages(output) {
         }
     }
     await collect('assets', /\.(?:png|webp)$/i, files);
+    await collect('merch/images', /\.webp$/i, files);
     await collect('asunder/assets', /\.(?:webp|mp3|ttf|txt)$/i, files);
     await collect('mint2/assets', /\.(?:webp|svg|mp3)$/i, files);
     await collect('mint2/fonts', /\.(?:woff2|txt)$/i, files);
