@@ -18,9 +18,9 @@
     overlord:{light:'#fff1ac',beam:'#ffd05d',trim:'#c5923e',plate:'#44454e',shade:'#202126',dark:'#080912'}
   };
   function livery(type) {return type==='runner'?faction.neuralife:type==='tank'?faction.overlord:faction.ai;}
-  const height = {drone:28, swarm:21, boss:49, tank:19, warden:33, runner:17};
+  const height = {drone:28, swarm:21, boss:62, tank:20, warden:35, runner:23};
   const widths = {drone:34, swarm:24, boss:108, tank:57, warden:48, runner:34};
-  const deployedScale = {drone:.9,swarm:.77,warden:.89,runner:1,tank:.82,boss:.83};
+  const deployedScale = {drone:.9,swarm:.91,warden:.89,runner:1,tank:.82,boss:.83};
   const laneWidth = {drone:12,swarm:12,warden:9,runner:11,tank:7,boss:0};
   const sprites = new Map();
   let c;
@@ -454,11 +454,149 @@
     c.restore();
   }
 
+  // Atlas UVs and destination bounds in local coordinates. Artwork is
+  // downsampled once per chassis. Keep the vector drawings as a fallback
+  // when the asset is still loading or unavailable.
+  const atlas=document.getElementById('hostiles');
+  const chassis={
+    drone: [7,97,505,305, -32,-19,64,39],
+    swarm: [528,52,486,390, -22,-17,44,35],
+    warden:[1026,47,508,402, -40,-32,80,64],
+    runner:[0,586,501,382, -27,-28,51,39],
+    tank:  [516,570,503,369, -38,-32,88,65],
+    boss:  [1025,513,511,500, -69,-69,138,135]
+  };
+  const bodies=new Map();
+  function mesh(type) {
+    if(bodies.has(type))return bodies.get(type);
+    const [x,y,w,h,dx,dy,dw,dh]=chassis[type];
+    const body=document.createElement('canvas');
+    body.width=dw*3;body.height=dh*3;
+    const b=body.getContext('2d');
+    b.imageSmoothingQuality='high';
+    if(livery(type)===faction.ai)b.filter='hue-rotate(18deg)';
+    b.drawImage(atlas,x,y,w,h,0,0,body.width,body.height);
+    const mask=document.createElement('canvas');
+    mask.width=dw+16;mask.height=dh+16;
+    const a=mask.getContext('2d');
+    a.filter='blur(2px)';a.drawImage(body,8,8,dw,dh);
+    a.filter='none';a.globalCompositeOperation='source-in';
+    a.fillStyle='#080417';a.fillRect(0,0,mask.width,mask.height);
+    const art={body,mask,dx,dy,dw,dh};
+    bodies.set(type,art);return art;
+  }
+  function chassisShadow(unit,dir){
+    const {type,x,y,zoom=1,angle=0}=unit, {mask,dx,dy,dw,dh}=mesh(type);
+    const grounded=type==='tank'||type==='runner',lift=height[type]*.65;
+    c.save();c.translate(x,y);c.scale(zoom,zoom);
+    c.globalAlpha=unit.decoy?.19:grounded?.6:.46;
+    c.transform(1,0,-dir*.24,grounded?.77:.55,dir*lift,4+lift*.28);
+    if(type==='tank'||type==='swarm')c.rotate(angle);
+    else if(cos(angle)<-.1)c.scale(-1,1);
+    c.drawImage(mask,dx-8,dy-8,dw+16,dh+16);
+    c.restore();
+  }
+  // Footfalls use distance, so slowed and stunned units don't run in place.
+  function strideLeg(s,phase) {
+    const swing=s*sin(phase),lift=max(0,s*cos(phase)),knee=9*swing+5+lift*4;
+    const foot=15*swing-4,heel=21-9*lift;
+    line(ink,9,-4,3,knee,11-5*lift,foot,heel);
+    line('#69212d',5,-4,3,knee,11-5*lift,foot,heel);
+    line(s>0?'#ee4922':'#963439',4,-4,3,knee,11-5*lift);
+    line(s>0?'#ffb934':'#ea6226',2,knee,11-5*lift,foot,heel);
+    oval(ink,knee,11-5*lift,4);oval('#fc7123',knee,11-5*lift,2.4);
+    shape('#ad2019',[foot-3,heel-2,foot+2,heel-2,foot+7,heel+2,foot-3,heel+2],ink,2);
+    line('#ffb029',1.7,foot-3,heel+2,foot+6,heel+2);
+  }
+  function jets(x,y,col,len,spread) {
+    glow(col,x,y,spread*3,len*1.28,.67);
+    shape(col+'ae',[x-spread,y,x+spread,y,x,y+len]);
+    shape('#effff8',[x-spread*.52,y,x+spread*.52,y,x,y+len*.63]);
+  }
+  function hostile(e,t,reduced){
+    const {type}=e, {body,dx,dy,dw,dh}=mesh(type);
+    const phase=(e.distance??88)*.096,pulse=.6+.4*sin(t*6);
+    const runner=type==='runner', shard=type==='swarm', boss=type==='boss';
+    if(runner){
+      strideLeg(-1,phase);strideLeg(1,phase);
+      c.translate(0,abs(cos(phase))*2-1);
+      const hand=9+sin(phase)*10;
+      line(ink,8,0,-5,hand,2,hand+5,-6);
+      line('#df3619',4,0,-5,hand,2,hand+5,-6);
+    }
+    if(type==='drone'||type==='warden'||boss){
+      const size=boss?2:type==='warden'?1.36:1;
+      for(const s of [-1,1]){
+        jets(s*23*size,6*size,green,(15+3*sin(t*19+s))*size,4*size);
+      }
+    }
+    if(shard){
+      c.save();c.rotate(PI/2);
+      for(const s of [-1,1])jets(s*3.5,16,green,20+4*sin(20*t+s),3.2);
+      line('#90ffba',1.8,0,15,0,32+3*sin(t*14));
+      c.restore();
+    }
+    if(type==='tank'){
+      for(const s of [-1,1]){
+        if(!reduced&&!e.stun){
+          const dust=(phase*.54+(s+1)*.21)%1;
+          glow('#f9c36e',-33-dust*14,22*s,6+dust*14,5+dust*7,.38*(1-dust));
+        }
+        glow('#ff6208',-35,s*20,13,8,.65);
+      }
+    }
+    c.drawImage(body,dx,dy,dw,dh);
+    if(runner){
+      const elbow=-9-11*sin(phase);
+      line(ink,9,-4,-2,elbow,5,elbow+6,3+sin(phase)*6);
+      line('#dd4518',5,-4,-2,elbow,5,elbow+6,3+sin(phase)*6);
+      line('#ffae31',2.2,-5,-4,elbow,3);
+      oval(ink,-4,-2,5.4);oval('#83505b',-4,-2,4);oval('#ffb846',-5,-3,2);
+    }
+    c.save();c.globalCompositeOperation='lighter';
+    if(type==='tank'){
+      const gold=faction.overlord.beam;
+      for(const s of [-1,1]){
+        // Tread teeth advance in the opposite direction to the hull.
+        for(let i=0;i<6;i++){
+          const x=22-((i*10+(e.distance||0))%60);
+          line('#ffcd748c',1.5,x,27*s,x-1,30*s);
+        }
+        Stage.light(c,24,s*21,10,6,gold,.84);
+      }
+      Stage.light(c,-10,-1,11,10,gold,.48*pulse);
+      Stage.light(c,46,0,6,7,gold,.65);
+    }else if(runner){
+      Stage.gleam(c,18,-14,'#ff641a',17,.9);
+      Stage.light(c,17,-14,12,8,'#ff4c16',.62);
+    }else if(shard){
+      Stage.light(c,-3,0,24,7,green,.88);
+      line('#a2ffb2',2.3,-10,0,8,0);
+      line('#c8ffcb',1.5,3,-6,20,0,3,6);
+    }else if(type==='drone'){
+      Stage.light(c,0,3,19,17,green,.39+pulse*.31);
+      Stage.light(c,-2+sin(t*2)*4,2,4,6,'#b8ffab',.9);
+    }else if(type==='warden'){
+      Stage.light(c,0,-9,18,12,green,.68);
+      for(const s of [-1,1])Stage.light(c,s*28,6,11,19,green,.52*pulse);
+    }else if(boss){
+      for(const s of [-1,1])Stage.light(c,9*s,-11,11,6,green,.84);
+      Stage.gleam(c,0,-11,green,43,.67);
+      Stage.light(c,0,34,33,34,green,.4+.42*pulse);
+      Stage.light(c,0,-26,12,17,green,.55);
+      if(!reduced)for(let j=0;j<8;j++){
+        const u=(t*.62+j*.17)%1,x=(j%2?1:-1)*(49+sin(j*11+t)*14);
+        Stage.light(c,x,45-u*106,3,6,green,.95*sin(u*PI));
+      }
+    }
+    c.restore();
+  }
+
   // District equipment shares mechanical mounts but follows the host's livery.
   // Art is in drone space. The runner wears a single kit on its back.
   const mount={
-    drone:[1,1,0,0],swarm:[.66,.61,0,0],warden:[1.23,1.15,0,0],
-    tank:[1.44,1.27,-4,0],runner:[.76,.72,-2,-4],boss:[2.34,2.14,0,-3]
+    drone:[1,1,0,0],swarm:[.40,.46,-8,0],warden:[1.23,1.15,0,0],
+    tank:[1.10,1.35,-10,0],runner:[.76,.72,-2,-4],boss:[2.34,2.14,0,-3]
   };
   const districtKit={
     tangle({light,plate,shade,beam,dark},pair) {
@@ -606,8 +744,8 @@
   const muzzle=t=>t.type==='glitch'?62:t.type==='chain'?(t.branch===1?62:53):0;
   function shield(r,t,color) {
     const g=c.createRadialGradient(0,0,r*.5,0,0,r);
-    g.addColorStop(0,color+'09');g.addColorStop(.8,color+'2d');g.addColorStop(1,color+'64');
-    oval(g,0,0,r,r*.95,color,1.6);
+    g.addColorStop(0,color+'09');g.addColorStop(.8,color+'13');g.addColorStop(1,color+'49');
+    oval(g,0,0,r,r*.95,color+'c9',1.5);
     c.save();c.rotate(t);
     for(let i=0;i<3;i++) {
       c.rotate(TAU/3);c.beginPath();c.arc(0,0,r-4,0,1.3);c.strokeStyle=steel;c.lineWidth=2;c.stroke();
@@ -616,7 +754,7 @@
   }
   function health(e) {
     const z=e.zoom??1, w=widths[e.type]*z, big=e.type==='boss', bar=big?8:4;
-    const y=-z*(height[e.type]+({boss:88,runner:39,tank:54,drone:42,swarm:34,warden:51})[e.type]), left=-w/2;
+    const y=-z*(height[e.type]+({boss:84,runner:37,tank:55,drone:32,swarm:28,warden:50})[e.type]), left=-w/2;
     c.fillStyle='#090818';c.fillRect(left-2,y-2,w+4,bar+4);
     c.fillStyle='#542640';c.fillRect(left,y,w,bar);
     c.fillStyle='#ff5060';c.fillRect(left,y,w*max(0,e.hp/e.maxHp),bar);
@@ -916,6 +1054,13 @@
       const {x,y,type}=unit;
       if(!tint[type]){
         const w=widths[type]*(unit.zoom||1),h=height[type]*(unit.zoom||1);
+        if(atlas?.naturalWidth){
+          chassisShadow(unit,dir);
+          const col=livery(type).beam;
+          c.save();c.globalCompositeOperation='lighter';
+          Stage.light(c,x,y+1,w*1.19,w*.52,col,unit.decoy?.08:.22);
+          c.restore();continue;
+        }
         const len=(w*.16+h*.48);
         c.save();c.translate(x+dir*len,y+len*.39);c.rotate(Math.atan2(.4,dir));
         Stage.light(c,0,0,w*.94+h*.87,w*.53,'#090416',.81);
@@ -974,19 +1119,25 @@
     // Keep weapons, hit flashes and health bars attached to the same figure.
     // Alternating lanes ease through turns without changing attack distances.
     figure(e,dt=0) {
-      if(!e || !districtKit[e.sector])return e;
+      if(!e || (!districtKit[e.sector]&&e.sector!=='city'))return e;
       const offset=(e.id%2?1:-1)*laneWidth[e.type];
       const angle=e.angle||0;
       const x=-sin(angle)*offset,y=cos(angle)*offset;
       let f=this.figures.get(e);
       if(!f){
-        f={laneX:x,laneY:y,zoom:deployedScale[e.type]};
+        f={laneX:x,laneY:y,bearing:angle,zoom:deployedScale[e.type]};
         this.figures.set(e,f);
       }
       const ease=1-Math.exp(-18*dt);
       f.laneX+=(x-f.laneX)*ease;
       f.laneY+=(y-f.laneY)*ease;
       Object.assign(f,e);
+      // Ease rotating hulls across bends, taking the shortest angular path.
+      if(e.type==='tank'||e.type==='swarm'){
+        const turn=angle-f.bearing;
+        f.bearing+=atan2(sin(turn),cos(turn))*(this.reduced?1:ease);
+        f.angle=f.bearing;
+      }
       f.x+=f.laneX;
       f.y+=f.laneY;
       return f;
@@ -1122,7 +1273,7 @@
       c=ctx;c.save();c.translate(e.x||0,e.y||0);c.lineJoin=c.lineCap='round';
       if(e.zoom)c.scale(e.zoom,e.zoom);
       const {type}=e, w=widths[type], a=angle??e.angle??0;
-      const t=time+(e.id||0)*1.3,h=height[type],fly=['drone','swarm','warden'].includes(type);
+      const t=(this.reduced?0:time)+(e.id||0)*1.3,h=height[type],fly=['drone','swarm','warden','boss'].includes(type);
       const y=-h+(fly?2*sin(5*t):0);
       if(e.decoy)c.globalAlpha=.63;
       if(e.skillTime>0||e.protected||e.summoned){
@@ -1157,20 +1308,23 @@
       else if(cos(a)<-.1)c.scale(-1,1);
       if(type==='drone'||type==='warden')c.rotate(.14*sin(a)+.045*cos(t*4));
       equipment(e,t);
-      if(type==='runner')runner((e.distance??time*173)/173);
-      if(type==='tank')tank((e.distance??time*66)/66);
-      if(type==='boss')boss((e.distance??time*55)/55);
-      if(type==='swarm'){
-        shape(green+'aa',[-8,-5,-33-4*sin(20*t),0,-8,5]);shard();
-      }
-      if(type==='drone'||type==='warden'){
-        if(type==='drone')both(()=>{
-          const end=17+3*sin(t*16);
-          glow(green,17,9,10,15);
-          shape(green,[14,6,17,end,20,6]);
-          shape(steel,[16,5,17,end-3,19,5]);
-        });
-        drone(type==='warden');
+      if(atlas?.naturalWidth)hostile(e,t,this.reduced);
+      else {
+        if(type==='runner')runner((e.distance??time*173)/173);
+        if(type==='tank')tank((e.distance??time*66)/66);
+        if(type==='boss')boss((e.distance??time*55)/55);
+        if(type==='swarm'){
+          shape(green+'aa',[-8,-5,-33-4*sin(20*t),0,-8,5]);shard();
+        }
+        if(type==='drone'||type==='warden'){
+          if(type==='drone')both(()=>{
+            const end=17+3*sin(t*16);
+            glow(green,17,9,10,15);
+            shape(green,[14,6,17,end,20,6]);
+            shape(steel,[16,5,17,end-3,19,5]);
+          });
+          drone(type==='warden');
+        }
       }
       c.restore();
       const hit=this.flash.get(e);
@@ -1178,7 +1332,7 @@
         glow(hit.col,0,y,w*.95,w*.8,max(0,1-hit.age*5));
         glow('#fffdda',0,y,w*.45,w*.45,max(0,1-hit.age*7));
       }
-      if(e.shield>0) {c.save();c.translate(0,y);shield(type==='boss'?76:type==='warden'?40:33,t,livery(type).beam);c.restore();}
+      if(e.shield>0) {c.save();if(e.packed&&type!=='boss')c.globalAlpha*=.55;c.translate(0,y);shield(type==='boss'?81:type==='warden'?45:33,t,livery(type).beam);c.restore();}
       if(e.reinforced) {
         const col=e.sector==='spire'?faction.overlord.beam:green;
         c.save();c.translate(0,y);
@@ -1201,6 +1355,11 @@
       c=ctx;c.save();c.lineCap=c.lineJoin='round';
       this.emp=max(0,this.emp-dt);
       const enemies=game.enemies.map(e=>this.figure(e,dt));
+      // Full bars are redundant when they obscure the next vehicle.
+      // Damaged, marked and boss units always retain their readouts.
+      for(const e of enemies){
+        e.packed=enemies.some(other=>other!==e&&abs(e.x-other.x)<(widths[e.type]+widths[other.type])*.61&&abs(bodyY(e)-bodyY(other))<55);
+      }
       const stack=[...game.towers,...enemies].sort((a,b)=>a.y-b.y);
       if(game.sector&&Stage.ready())bounceLight(c,stack,this.fx,game.sector,this.reduced);
       for (const obj of stack) {
@@ -1269,6 +1428,7 @@
         c.restore();
       }
       for(const e of enemies) {
+        if(e.packed&&e.type!=='boss'&&e.hp>=e.maxHp&&e.shield>=e.maxShield&&!e.mark)continue;
         c.save();c.translate(e.x,e.y);health(e);c.restore();
       }
       c.textAlign='center';c.font='800 21px Barlow, sans-serif';c.lineWidth=4;c.strokeStyle='#110c1e';

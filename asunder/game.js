@@ -507,7 +507,8 @@ function units(counts,num){
 function portraits(){
   all('[data-unit]').forEach(el=>{
     const type=el.dataset.unit,c=el.getContext('2d'),z=({boss:.84,tank:1.34,warden:1.56,runner:2.5,drone:1.9,swarm:2.3})[type];
-    c.translate(90,type==='tank'?118:137);c.scale(z,z);
+    c.resetTransform();c.clearRect(0,0,180,180);
+    c.translate(90,90+z*({boss:62,tank:20,runner:23,swarm:21,warden:35,drone:28})[type]);c.scale(z,z);
     render.enemy(c,{type,sector:sector().id},.85,0,false);
   });
 }
@@ -708,6 +709,7 @@ function frame(now){
   Stage.air(ctx,lightTime,game.sector,prefs.reduced);
   if(!modal)requestFrame();
 }
+$('#hostiles').addEventListener('load',()=>{portraits();requestFrame()});
 $('#machinery').addEventListener('load',requestFrame);
 window.addEventListener('resize',resize);
 resize();volume();init('normal',readSave(zone));
